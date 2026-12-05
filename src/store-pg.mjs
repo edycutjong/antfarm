@@ -167,6 +167,7 @@ export async function getGraph(siteId) {
 
 /** Steps persisted after `after` (ISO time), plus the race status and ant rows: the polling path when no socket. */
 export async function getStepsSince(id, after) {
+  if (after && Number.isNaN(new Date(after).getTime())) throw Object.assign(new Error('after must be an ISO time'), { status: 400 });
   const [race] = await sql`SELECT id, status, finished_at FROM races WHERE id = ${id}`;
   if (!race) return null;
   const since = after ? new Date(after) : new Date(0);
@@ -257,12 +258,12 @@ export async function setBudget(p) {
  *  requests cannot both take the last slot. `decide` is the pure rule (src/live.mjs). */
 export async function reserveLive({ ipHash, site_slug, task_id, reserve, decide }) {
   await ensureLive();
+  await sql`DELETE FROM live_log WHERE day < ((now() AT TIME ZONE 'utc')::date - 30)`; // the log is kept 30 days (outside the transaction: a refused gate rolls back)
   const client = await pool().connect();
   try {
     await client.query('BEGIN');
     const { rows: [b] } = await client.query('SELECT live_enabled, per_ip_daily, global_daily, est_usd_cap::float AS est_usd_cap, est_usd_spent::float AS est_usd_spent, note FROM budget WHERE id = 1 FOR UPDATE');
     const { rows: [c] } = await client.query('SELECT count(*)::int AS used, count(*) FILTER (WHERE ip_hash = $1)::int AS ip_used FROM live_log WHERE day = $2::date', [ipHash, utcDay()]);
-    await client.query("DELETE FROM live_log WHERE day < ((now() AT TIME ZONE 'utc')::date - 30)"); // the log is kept 30 days
     const verdict = decide({ budget: b, usedToday: c.used, ipUsedToday: c.ip_used, reserve });
     if (!verdict.ok) { await client.query('ROLLBACK'); return { ...verdict, budget: b, usedToday: c.used, ipUsedToday: c.ip_used }; }
     await client.query('UPDATE budget SET est_usd_spent = est_usd_spent + $1 WHERE id = 1', [reserve]);

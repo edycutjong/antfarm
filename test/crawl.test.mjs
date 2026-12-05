@@ -48,7 +48,7 @@ test('robots.txt that cannot be reached (5xx) means do not crawl; a 404 means no
     const r = await crawl({ start: `${o}/docs/`, prefix: `${o}/`, max: 5, rps: 200 });
     assert.equal(r.pages.length, 0);
     assert.deepEqual([r.robots.unreachable, r.robots.blockedUrls], [true, 1]);
-    assert.ok(!hits.includes('/docs/'));
+    assert.ok(!hits.includes('/docs/') && !hits.includes('/llms.txt'));
   });
   await withSite({ status: 404 }, async (o) => {
     const r = await crawl({ start: `${o}/docs/`, prefix: `${o}/`, max: 5, rps: 200 });

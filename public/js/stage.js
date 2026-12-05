@@ -1,6 +1,6 @@
 // Canvas stage: the docs as a force graph, one coloured ant per model with a fading trail, dead ends glowing red
 // with the reason in plain words. Everything drawn is a pure function of the replay time `vt`, so scrubbing is exact.
-import { DEAD } from './timeline.js';
+import { DEAD, deadWhy } from './timeline.js';
 import { keyOf } from './layout.js';
 
 export const COLORS = { cheap: '#3fd6c6', mid: '#f4c152', top: '#b69cff' };
@@ -169,7 +169,7 @@ export class Stage {
     for (const e of evs) {
       if (DEAD[e.kind]) {
         const twin = e.kind === 'empty_js' && this.twinned.has(e.node) ? ' · .md twin added' : '';
-        const why = narrow ? SHORT[e.kind] : DEAD[e.kind];
+        const why = narrow ? (e.kind === 'dead_link' ? (deadWhy(e).split(':')[0]) : SHORT[e.kind]) : deadWhy(e);
         mark(e.node ?? 'ghost:' + e.ghost, e, e.ant, (e.ghost ? `${e.ghost}: ${why}` : why) + (narrow ? '' : twin));
       } else if (e.tool === 'answer' && e.cited != null && this.stale.has(e.cited) && this.outcomes[e.ant] && !this.outcomes[e.ant].solved) {
         mark(e.cited, { ...e, node: e.cited }, e.ant, narrow ? 'outdated page' : 'outdated page: old values copied');
@@ -264,7 +264,7 @@ export class Stage {
     for (const n of this.nodes) { const dx = this.X(n.x) - mx, dy = this.Y(n.y) - my, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = n; } }
     this.hover = best;
     if (!best) { this.tip.hidden = true; return; }
-    const words = best.kind === 'missing' ? '404: no page here'
+    const words = best.kind === 'missing' ? `${best.status && best.status !== 200 ? best.status : 404}: no page here`
       : best.jsOnly ? `0 words without JavaScript (${best.words_js} with)`
       : `${best.words_nojs} words without JavaScript`;
     const extra = [best.orphan && best.kind === 'page' ? 'no page links here (orphan)' : '', best.kind === 'twin' ? 'Markdown twin (added by the fix)' : '', best.kind === 'llms' ? 'index for agents (added by the fix)' : ''].filter(Boolean).join(' · ');

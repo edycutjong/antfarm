@@ -9,6 +9,11 @@ export const DEAD = {
   loop: 'loop: same action 3×',
   no_hits: 'search found nothing',
 };
+/** Plain words for a dead end. A stored error row keeps its real status (steps note it as "dead link (403)"): a bot-wall 403 is shown as 403, never as 404. */
+export function deadWhy(e) {
+  if (e.kind === 'dead_link') { const m = /\((\d{3})\)/.exec(e.step?.note ?? ''); return m ? `${m[1]}: dead link` : DEAD.dead_link; }
+  return DEAD[e.kind];
+}
 export const TIERS = ['cheap', 'mid', 'top'];
 
 export function pathKey(u) {

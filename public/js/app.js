@@ -3,7 +3,7 @@
 // same rows paints first and the label says so until the database answers.
 import { initLive } from './live.js';
 import { layoutGraph, keyOf } from './layout.js';
-import { Timeline, DEAD, TIERS, pathKey } from './timeline.js';
+import { Timeline, DEAD, deadWhy, TIERS, pathKey } from './timeline.js';
 import { Stage, COLORS } from './stage.js';
 import { watchRace } from './stream.js';
 
@@ -147,7 +147,7 @@ function describe(e) {
   if (e.tool === 'search') return [`search “${s.arg}” → `, e.hits.length ? `${e.hits.length} hits: ${String(s.note).split(/\s+/).filter(Boolean).map(short).join(', ')}` : el('span', { class: 'bad' }, 'no hits')];
   if (e.tool === 'open' || e.tool === 'follow') {
     const where = s.path ? short(s.path) : short(pathKey(s.arg));
-    return [`${e.tool} ${where}`, DEAD[e.kind] ? el('span', { class: 'bad' }, ` → ${DEAD[e.kind]}`) : ''];
+    return [`${e.tool} ${where}`, DEAD[e.kind] ? el('span', { class: 'bad' }, ` → ${deadWhy(e)}`) : ''];
   }
   if (e.tool === 'answer') return [el('span', { class: 'ans' }, `answer, citing ${s.arg ? short(pathKey(s.arg)) : '(nothing)'}: `), `“${String(s.note).slice(0, 160)}${String(s.note).length > 160 ? '…' : ''}”`];
   return [`${e.tool}: `, el('span', { class: 'bad' }, s.note || e.kind)];

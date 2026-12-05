@@ -51,6 +51,7 @@ async function budgetView(req) {
     open: verdict.ok, reason: verdict.reason, message: verdict.message,
     live_enabled: budget.live_enabled, per_ip_daily: budget.per_ip_daily, global_daily: budget.global_daily,
     est_usd_cap: budget.est_usd_cap, est_usd_spent: budget.est_usd_spent,
+    races_left: Math.max(0, Math.floor((budget.est_usd_cap - budget.est_usd_spent + 1e-9) / reserve)),
     est_credits_cap: +usdToCredits(budget.est_usd_cap).toFixed(2), est_credits_spent: +usdToCredits(budget.est_usd_spent).toFixed(2),
     used_today: usedToday, ip_used_today: ipUsedToday, worst_case_usd: +reserve.toFixed(4), ant_caps_usd: liveCaps(),
     reserve_margin: RESERVE_MARGIN, caps_sum_usd: +capsSumUsd().toFixed(4),
@@ -121,6 +122,15 @@ async function runRace({ site, task, ants, maxSteps, mode, note, usdCap, onId },
 }
 
 export default async function handler(req, context) {
+  try {
+    return await route(req, context);
+  } catch (e) {
+    console.error('antfarm server error', req.method, new URL(req.url).pathname, e); // the detail stays in the server log; visitors get no stack, path or SQL
+    return json({ error: e.status && e.status < 500 ? String(e.message).slice(0, 160) : 'internal error' }, e.status && e.status < 500 ? e.status : 500);
+  }
+}
+
+async function route(req, context) {
   const url = new URL(req.url);
   const path = url.pathname;
 
@@ -191,7 +201,8 @@ export default async function handler(req, context) {
     let originHost = null;
     try { originHost = origin ? new URL(origin).host : null; } catch { originHost = 'invalid'; }
     if (origin && originHost !== url.host) return json({ error: 'cross-origin request refused' }, 403);
-    const body = await req.json().catch(() => ({}));
+    let body = await req.json().catch(() => ({}));
+    if (!body || typeof body !== 'object' || Array.isArray(body)) body = {};
     const opt = findOption(body.option);
     const site = opt ? await getSite(opt.site) : null;
     const task = opt && tasks[opt.task] ? { id: opt.task, ...tasks[opt.task] } : null;
@@ -199,12 +210,16 @@ export default async function handler(req, context) {
     const reserve = worstCaseUsd();
     const g = await reserveLive({ ipHash: visitorHash(req), site_slug: opt.site, task_id: opt.task, reserve, decide });
     if (!g.ok) return json({ error: 'closed', reason: g.reason, message: g.message }, g.reason === 'closed' ? 403 : 429);
-    let gotId;
+    let gotId, started = false;
     const idP = new Promise((res) => { gotId = res; });
     const ants = tiers.ants.map((a) => ({ ...a, usd_cap: a.live_usd_cap ?? a.usd_cap }));
-    const p = runRace({ site, task, ants, maxSteps: tiers.max_steps, mode: 'live', note: 'live race started from the public page', usdCap: 0.05, onId: gotId }, (msg) => { if (msg.race || msg.id) broadcast(msg.race || msg.id, msg); })
+    const p = runRace({ site, task, ants, maxSteps: tiers.max_steps, mode: 'live', note: 'live race started from the public page', usdCap: 0.05, onId: (rid) => { started = true; gotId(rid); } }, (msg) => { if (msg.race || msg.id) broadcast(msg.race || msg.id, msg); })
       .then((sum) => settleLive(g.logId, sum.race, sum.est_usd, reserve))
-      .catch(async (e) => { gotId({ error: String(e.message || e).slice(0, 200) }); /* the reservation stays: conservative */ })
+      .catch(async (e) => {
+        console.error('live race failed', e);
+        if (!started) await settleLive(g.logId, null, 0, reserve).catch(() => {}); // nothing ran: release the reservation. After a start it stays (conservative).
+        gotId({ error: 'the race could not start' });
+      })
     context?.waitUntil?.(p);
     const id = await idP;
     return typeof id === 'string' ? json({ id, option: opt.id, reserved_usd: +reserve.toFixed(4) }) : json({ error: 'race failed to start', detail: id.error }, 500);
@@ -213,7 +228,8 @@ export default async function handler(req, context) {
   // ---- admin (token-gated; used by the Day-0 tests and seeding) ----
   if (path.startsWith('/api/admin/')) {
     if (!isAdmin(req)) return json({ error: 'forbidden' }, 403);
-    const body = req.method === 'POST' ? await req.json().catch(() => ({})) : {};
+    let body = req.method === 'POST' ? await req.json().catch(() => ({})) : {};
+    if (!body || typeof body !== 'object' || Array.isArray(body)) body = {};
 
     // Kill switch and caps: flip in the database, no deploy. {live_enabled, per_ip_daily, global_daily, est_usd_cap, note}
     if (path === '/api/admin/budget') {

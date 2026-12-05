@@ -94,7 +94,7 @@ export async function crawl({ start, prefix = start, sitemap = null, max = 150, 
   const robotsUnreachable = !robotsRes || robotsRes.status >= 500;
   const allowed = robotsUnreachable ? () => false : parseRobots(robotsTxt);
   // llms.txt: fetched once, its links tell us which pages publish a Markdown twin for agents.
-  const llmsRes = await politeFetch(origin + '/llms.txt').catch(() => null);
+  const llmsRes = allowed('/llms.txt') ? await politeFetch(origin + '/llms.txt').catch(() => null) : null;
   const llmsText = llmsRes?.ok && /text\/(plain|markdown)/.test(llmsRes.headers.get('content-type') || '') ? await llmsRes.text() : '';
   if (llmsRes && !llmsText) await llmsRes.body?.cancel().catch(() => {});
   const llmsLinks = parseLlmsTxtLinks(llmsText, origin + '/llms.txt');
@@ -103,7 +103,7 @@ export async function crawl({ start, prefix = start, sitemap = null, max = 150, 
   const queue = [norm(start)];
   const seen = new Set(queue);
   let sitemapUrls = 0;
-  if (sitemap) {
+  if (sitemap && allowed(new URL(sitemap).pathname)) {
     const sm = await politeFetch(sitemap).catch(() => null);
     const xml = sm?.ok ? await sm.text() : '';
     for (const [, loc] of xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/g)) {
