@@ -210,7 +210,7 @@ details.fine p { max-width: 70rem; }
 /* ---------- step log ---------- */
 .log { list-style: none; margin: 0; padding: 0; font: .72rem/1.5 var(--mono); font-stretch: 87.5%; max-height: 420px; overflow: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
 .log li { padding: .32rem .75rem; border-bottom: 1px solid #221d16; display: grid; grid-template-columns: 4.4rem 5.6rem 1fr 9.6rem; gap: .6rem; overflow-wrap: anywhere; }
-.log li .gw { color: var(--dim); text-align: right; white-space: nowrap; font-size: .68rem; }
+.log li .gw { color: var(--muted); text-align: right; white-space: nowrap; font-size: .68rem; }
 .log li .t { color: var(--muted); }
 .log li .who { font-weight: 650; }
 .log li .bad { color: var(--red); }
