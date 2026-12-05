@@ -4,6 +4,7 @@ import { DEAD } from './timeline.js';
 import { keyOf } from './layout.js';
 
 export const COLORS = { cheap: '#3fd6c6', mid: '#f4c152', top: '#b69cff' };
+const SHORT = { empty_js: 'needs JavaScript', dead_link: '404', not_found: '404', loop: 'loop', no_hits: 'no hits' };
 const RED = '#ff5a4f', SAND = '#eadcbf', GREEN = '#86e08a';
 const TRAVEL = 0.9; // seconds of race time an ant spends walking to its next page
 const ease = (u) => (u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2);
@@ -57,7 +58,8 @@ export class Stage {
     const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
     const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
     // room above for dead-end tags, below for answer flags (up to three stacked) and the legend
-    const padX = 56, top = 44, bottom = 84;
+    const narrow = this.w < 560;
+    const padX = narrow ? 30 : 56, top = narrow ? 34 : 44, bottom = narrow ? 70 : 84;
     const s = Math.min((this.w - padX * 2) / Math.max(1, maxX - minX), (this.h - top - bottom) / Math.max(1, maxY - minY), 3.2);
     this.s = s;
     this.ox = (this.w - (maxX - minX) * s) / 2 - minX * s;
@@ -95,6 +97,7 @@ export class Stage {
     }
     g.stroke(); g.setLineDash([]);
     const many = this.nodes.length > 70;
+    this.labelRects = [];
     for (const n of this.nodes) {
       const x = this.X(n.x), y = this.Y(n.y);
       g.beginPath();
@@ -109,6 +112,7 @@ export class Stage {
         g.font = `${n.name === 'home' ? 600 : 400} 10.5px ui-sans-serif, system-ui, sans-serif`;
         g.fillStyle = n.kind === 'llms' ? GREEN : 'rgba(234,220,191,.62)';
         g.textAlign = 'center'; g.fillText(n.name, x, y + n.r + 12);
+        const lw = g.measureText(n.name).width; this.labelRects.push({ x: x - lw / 2, y: y + n.r + 3, w: lw, h: 11 });
       }
     }
   }
@@ -158,14 +162,16 @@ export class Stage {
     // dead ends: red glow + reason in plain words (one tag per place, a dot per ant that met it). A wrong answer copied
     // from an outdated page marks that page too: the ant didn't hit a wall there, it was misled there.
     this.placed = [];
+    const narrow = this.w < 560;
     const dead = new Map();
     const mark = (key, e, ant, text) => { const d = dead.get(key) ?? dead.set(key, { e, ants: [], first: e.t, text }).get(key); if (!d.ants.includes(ant)) d.ants.push(ant); };
     for (const e of evs) {
       if (DEAD[e.kind]) {
         const twin = e.kind === 'empty_js' && this.twinned.has(e.node) ? ' · .md twin added' : '';
-        mark(e.node ?? 'ghost:' + e.ghost, e, e.ant, (e.ghost ? `${e.ghost}: ${DEAD[e.kind]}` : DEAD[e.kind]) + twin);
+        const why = narrow ? SHORT[e.kind] : DEAD[e.kind];
+        mark(e.node ?? 'ghost:' + e.ghost, e, e.ant, (e.ghost ? `${e.ghost}: ${why}` : why) + (narrow ? '' : twin));
       } else if (e.tool === 'answer' && e.cited != null && this.stale.has(e.cited) && this.outcomes[e.ant] && !this.outcomes[e.ant].solved) {
-        mark(e.cited, { ...e, node: e.cited }, e.ant, 'outdated page: old values copied');
+        mark(e.cited, { ...e, node: e.cited }, e.ant, narrow ? 'outdated page' : 'outdated page: old values copied');
       }
     }
     for (const [, d] of dead) {
@@ -204,7 +210,8 @@ export class Stage {
     for (const [, f] of flags) {
       const p = this.at(f.e.cited) ?? this.antAt(f.e.ant, vt).cur;
       const ok = f.out.outcome === 'solved';
-      this.tag(g, p.x + 12, p.y + 6, `${ok ? '✓' : '✕'} ${f.out.label}`, ok ? GREEN : COLORS[f.ants[0]], '#0d0b08', f.ants, true, 'left', 1);
+      const lab = narrow ? (ok ? 'solved' : f.out.label.replace(/^missing (\d+) of (\d+) facts$/, '$1/$2 facts missing')) : f.out.label;
+      this.tag(g, p.x + 12, p.y + 6, `${ok ? '✓' : '✕'} ${lab}`, ok ? GREEN : COLORS[f.ants[0]], '#0d0b08', f.ants, true, 'left', 1, true);
     }
     if (this.hover) { const p = this.at(this.hover.id); g.strokeStyle = SAND; g.beginPath(); g.arc(p.x, p.y, this.hover.r + 4, 0, Math.PI * 2); g.stroke(); }
   }
@@ -220,18 +227,26 @@ export class Stage {
 
   /** A label chip. Chips never overlap each other: a chip that would land on one already drawn this frame moves
    *  away by its own height (up for dead-end tags, down for answer chips), and flips direction at the stage edge. */
-  tag(g, x, y, text, bg, fg, dots = [], outline = false, align = 'center', dir = 1) {
+  tag(g, x, y, text, bg, fg, dots = [], outline = false, align = 'center', dir = 1, avoidLabels = false) {
     g.font = '600 10.5px ui-sans-serif, system-ui, sans-serif';
     const w = g.measureText(text).width + 12 + dots.length * 8, h = 17;
     let left = Math.max(4, Math.min(this.w - w - 4, align === 'left' ? x : x - w / 2));
     let top = Math.max(4, Math.min(this.h - h - 4, y - h / 2));
-    const hits = (t) => (this.placed ?? []).some((r) => left < r.x + r.w + 2 && left + w + 2 > r.x && t < r.y + r.h + 2 && t + h + 2 > r.y);
+    const obstacles = avoidLabels ? [...(this.placed ?? []), ...(this.labelRects ?? [])] : (this.placed ?? []);
+    const hits = (t) => obstacles.some((r) => left < r.x + r.w + 2 && left + w + 2 > r.x && t < r.y + r.h + 2 && t + h + 2 > r.y);
     for (let i = 0; i < 8 && hits(top); i++) {
       let next = top + dir * (h + 3);
       if (next < 4 || next > this.h - h - 4) { dir = -dir; next = top + dir * (h + 3); }
       top = next;
     }
     (this.placed ??= []).push({ x: left, y: top, w, h });
+    // pushed away from its page: a thin leader line keeps the tag attached to it
+    const ay = align === 'left' ? y : y + 16, cy = top + h / 2;
+    if (Math.abs(cy - (align === 'left' ? y : y)) > h) {
+      g.strokeStyle = bg; g.globalAlpha = 0.7; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(align === 'left' ? x - 4 : x, ay); g.lineTo(align === 'left' ? left : left + w / 2, cy > ay ? top : top + h); g.stroke();
+      g.globalAlpha = 1;
+    }
     g.beginPath(); g.roundRect(left, top, w, h, 4);
     if (outline) { g.fillStyle = 'rgba(13,11,8,.92)'; g.fill(); g.strokeStyle = bg; g.stroke(); g.fillStyle = bg; }
     else { g.fillStyle = bg; g.fill(); g.fillStyle = fg; }

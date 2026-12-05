@@ -162,7 +162,7 @@ function applyUpTo(vt) {
       o.className = 'out ' + (out.solved ? 'ok' : 'no');
       const f = out.facts;
       o.replaceChildren(`${out.solved ? '✓ solved' : '✕ not solved'} in ${out.hops} hops`,
-        f && !out.solved ? el('small', {}, `missing ${f.missing.join(', ')}${f.stale.length ? ` · mentions outdated ${f.stale.join(', ')}` : ''}`) : '');
+        f && !out.solved ? el('small', {}, `missing ${f.missing.join(', ')}`) : '');
     }
     else o.textContent = '';
   }
@@ -203,7 +203,7 @@ function renderReport() {
   const before = d.pair?.role === 'before' ? races[1] : races[0];
   const after = d.pair ? (d.pair.role === 'before' ? races[0] : races[1]) : null;
   const cell = (l) => (l ? [el('span', { class: l.solved ? 'ok' : 'no' }, l.solved ? '✓ solved' : '✕ ' + l.label), el('br'), `${l.hops} hops · ${fmtUsd(l.est_usd)}`,
-    l.facts?.stale.length && !l.solved ? [el('br'), el('span', { class: 'small' }, `mentions outdated ${l.facts.stale.join(', ')}`)] : ''] : ['—']);
+    l.facts?.missing.length && !l.solved ? [el('br'), el('span', { class: 'small' }, `missing ${l.facts.missing.join(', ')}`)] : ''] : ['—']);
   const firstDeath = (l) => {
     if (l?.dead_ends?.[0]) return `${short(l.dead_ends[0].path)}: ${l.dead_ends[0].label}`;
     if (l && !l.solved && l.facts?.stale.length && l.cited) return `no dead end: copied outdated values from ${short(l.cited)}`;
@@ -215,8 +215,8 @@ function renderReport() {
   const rows = before.lines.slice().sort((a, b) => TIERS.indexOf(a.ant) - TIERS.indexOf(b.ant)).map((l) => {
     const sw = el('span', { class: 'sw', style: `background:${COLORS[l.ant]}` });
     const who = el('td', {}, sw, el('b', {}, l.model), el('br'), el('span', { class: 'small' }, l.ant));
-    if (after) { const m = after.lines.find((x) => x.model === l.model); return el('tr', {}, who, el('td', { class: 'num' }, ...cell(l)), el('td', { class: 'num' }, ...cell(m)), el('td', {}, firstDeath(l))); }
-    return el('tr', {}, who, el('td', { class: 'num' }, ...cell(l)), el('td', { class: 'num' }, `${fmtInt(l.in_tokens)} / ${fmtInt(l.out_tokens)}`), el('td', {}, firstDeath(l)));
+    if (after) { const m = after.lines.find((x) => x.model === l.model); return el('tr', {}, who, el('td', { class: 'num', 'data-label': 'docs as they are' }, ...cell(l)), el('td', { class: 'num', 'data-label': 'with llms.txt' }, ...cell(m)), el('td', { 'data-label': 'what stopped it (before)' }, firstDeath(l))); }
+    return el('tr', {}, who, el('td', { class: 'num', 'data-label': 'result' }, ...cell(l)), el('td', { class: 'num', 'data-label': 'tokens in / out' }, `${fmtInt(l.in_tokens)} / ${fmtInt(l.out_tokens)}`), el('td', { 'data-label': 'what stopped it' }, firstDeath(l)));
   });
   $('runs-title').textContent = after ? 'Before and after the fix (same task, same three models)' : 'How each ant did';
   $('runs').replaceChildren(el('thead', {}, head), el('tbody', {}, ...rows));
@@ -229,7 +229,7 @@ function renderReport() {
   const cps = [...per.values()].sort((a, b) => order.indexOf(a.model) - order.indexOf(b.model));
   $('cps').replaceChildren(...cps.map((c) => el('li', {}, el('b', {}, c.model), ': ',
     c.solved ? `${fmtUsd(c.est_usd / c.solved)} per success (≈${((c.est_usd / c.solved) * cpu).toFixed(2)} credits)` : el('span', { class: 'no' }, 'no success yet'),
-    el('span', { class: 'small' }, ` · ${c.solved} of ${c.runs} recorded run${c.runs === 1 ? '' : 's'} solved${c.stopped ? `, ${c.stopped} stopped by a cost cap` : ''}`))));
+    el('span', { class: 'small' }, ` · ${c.solved} of ${c.runs} recorded run${c.runs === 1 ? '' : 's'} solved, with and without the fix${c.stopped ? `; ${c.stopped} stopped by a cost cap` : ''}`))));
   $('cps-note').textContent = `Every recorded run of this task on ${siteName(baseSlug(d.race.site_slug))}, before and after the fix, including one-ant test runs. Spend ÷ solves.`;
   const credUrl = String(d.prices?.credits_source ?? '').match(/https?:\/\/\S+/)?.[0];
   $('sources').replaceChildren(`Estimated cost = provider-reported tokens × list price (${d.prices?.source ?? 'data/prices.json'}, fetched ${d.prices?.fetched ?? '?'}). 1 USD of AI Gateway use = ${cpu} Netlify credits (`,
