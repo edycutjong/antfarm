@@ -46,7 +46,10 @@ export function systemPrompt(maxSteps) {
  * store: { search(site, q), open(site, url), links(page) }   (see store-pg.mjs)
  * Returns the ant summary row; calls onStep(step) after every step.
  */
-export async function runAnt({ store, site, task, ant = 'ant', model, maxSteps = 15, effort, onStep = () => {}, usdCap = 0.05 }) {
+export const MAX_STEPS = 15;
+
+export async function runAnt({ store, site, task, ant = 'ant', model, maxSteps = MAX_STEPS, effort, onStep = () => {}, usdCap = 0.05 }) {
+  maxSteps = Math.max(1, Math.min(Number(maxSteps) || MAX_STEPS, MAX_STEPS));
   const origin = new URL(site.root_url).origin;
   const rel = (u) => (u && u.startsWith(origin) ? u.slice(origin.length) || '/' : u);
   const notebook = [];
@@ -138,10 +141,12 @@ export async function runAnt({ store, site, task, ant = 'ant', model, maxSteps =
         const page = await store.open(site, target);
         const count = (opened.get(page?.url ?? target) ?? 0) + 1;
         opened.set(page?.url ?? target, count);
-        if (!page || page.status === 404) {
-          step = { ...step, arg: page?.url ?? target, result_kind: 'not_found', note: '404' };
-          obs = `${target}: 404 Not Found.`;
-          notebook.push(`#${n} ${tc.name}(${target}) → 404${memo}`);
+        if (!page || page.status >= 400) {
+          // A stored error row exists only because a page links to it: that is a dead link. Unknown URLs are just not found.
+          const code = page?.status ?? 404;
+          step = { ...step, arg: page?.url ?? target, page_id: page?.id ?? null, result_kind: page ? 'dead_link' : 'not_found', note: page ? `dead link (${code})` : '404' };
+          obs = `${rel(page?.url ?? target)}: ${code} Not Found.`;
+          notebook.push(`#${n} ${tc.name}(${rel(page?.url ?? target)}) → ${code}${memo}`);
         } else {
           current = page;
           step.page_id = page.id;
@@ -164,7 +169,7 @@ export async function runAnt({ store, site, task, ant = 'ant', model, maxSteps =
       }
     }
     await onStep(step);
-    if (totals.usd > usdCap) { outcome = 'error'; final.grade_reason = `stopped: estimated cost cap $${usdCap} reached`; break; }
+    if (totals.usd > usdCap) { outcome = 'capped'; final.grade_reason = `stopped by the harness: estimated cost cap $${usdCap} reached after ${n} steps`; break; }
   }
 
   return {

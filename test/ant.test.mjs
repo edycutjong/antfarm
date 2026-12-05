@@ -31,3 +31,19 @@ test('an answer cut off by the output cap is a harness error, never graded', asy
   assert.equal(r.outcome, 'error');
   assert.match(r.grade_reason, /harness: output cut off/);
 });
+test('the per-ant cost cap stops a run as "capped" (a harness stop, never a model outcome)', async () => {
+  for (let i = 0; i < 5; i++) script.push(call('search', { query: `q${i}` }, { usage: { in: 2000, out: 200, cached: 0 } }));
+  const r = await runAnt({ store, site, task, model: 'claude-sonnet-5-5', maxSteps: 15, usdCap: 0.01 });
+  assert.equal(r.outcome, 'capped');
+  assert.equal(r.steps, 2); // 2 × (2000 × $2 + 200 × $10)/1e6 = $0.012 > $0.01
+  assert.match(r.grade_reason, /harness: estimated cost cap|cost cap \$0.01/);
+  script.length = 0;
+});
+test('the step cap is 15 whatever the caller asks for', async () => {
+  for (let i = 0; i < 20; i++) script.push(call('search', { query: `q${i}` }));
+  const steps = [];
+  const r = await runAnt({ store, site, task, model: 'gpt-5-nano', maxSteps: 40, onStep: (s) => steps.push(s) });
+  assert.equal(r.outcome, 'out_of_steps');
+  assert.equal(steps.length, 15);
+  script.length = 0;
+});

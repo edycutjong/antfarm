@@ -96,9 +96,35 @@ export async function saveStep(raceId, ant, s) {
   await sql`INSERT INTO steps (race_id, ant, n, tool, arg, page_id, result_kind, note, in_tokens, out_tokens, ms)
             VALUES (${raceId}, ${ant}, ${s.n}, ${s.tool}, ${s.arg ?? ''}, ${s.page_id ?? null}, ${s.result_kind}, ${s.note ?? ''}, ${s.in_tokens ?? 0}, ${s.out_tokens ?? 0}, ${s.ms ?? 0})`;
 }
+// The ant row is written when the ant starts (model + provider known before step 1), then completed at the end,
+// so every persisted step can be joined to its model id even if a race dies half-way.
+export async function startAnt(raceId, a) {
+  await sql`INSERT INTO ants (race_id, ant, provider, model) VALUES (${raceId}, ${a.ant}, ${a.provider ?? 'unknown'}, ${a.model})
+            ON CONFLICT (race_id, ant) DO NOTHING`;
+}
 export async function saveAnt(raceId, a) {
   await sql`INSERT INTO ants (race_id, ant, provider, model, outcome, steps, in_tokens, out_tokens, cached_tokens, est_usd, answer, cited_url, grade_reason)
-            VALUES (${raceId}, ${a.ant}, ${a.provider}, ${a.model}, ${a.outcome}, ${a.steps}, ${a.in_tokens}, ${a.out_tokens}, ${a.cached_tokens}, ${a.est_usd}, ${a.answer}, ${a.cited_url}, ${a.grade_reason})`;
+            VALUES (${raceId}, ${a.ant}, ${a.provider}, ${a.model}, ${a.outcome}, ${a.steps}, ${a.in_tokens}, ${a.out_tokens}, ${a.cached_tokens}, ${a.est_usd}, ${a.answer}, ${a.cited_url}, ${a.grade_reason})
+            ON CONFLICT (race_id, ant) DO UPDATE SET provider = EXCLUDED.provider, model = EXCLUDED.model, outcome = EXCLUDED.outcome,
+              steps = EXCLUDED.steps, in_tokens = EXCLUDED.in_tokens, out_tokens = EXCLUDED.out_tokens, cached_tokens = EXCLUDED.cached_tokens,
+              est_usd = EXCLUDED.est_usd, answer = EXCLUDED.answer, cited_url = EXCLUDED.cited_url, grade_reason = EXCLUDED.grade_reason`;
+}
+
+/** Rename a site (and its fix copies, slug + '+…'), keeping every page, edge and race attached to it. */
+export async function renameSite(from, to, note = null) {
+  const rows = await sql`UPDATE sites SET slug = ${to} || substr(slug, ${from.length + 1}), crawl_note = coalesce(${note}, crawl_note)
+                         WHERE slug = ${from} OR slug LIKE ${from + '+%'} RETURNING slug`;
+  return rows.map((r) => r.slug);
+}
+
+/** The whole race as stored: race row, ant rows (model, provider, tokens, outcome) and every step. */
+export async function getRace(id) {
+  const [race] = await sql`SELECT r.*, s.slug AS site_slug, s.root_url FROM races r JOIN sites s ON s.id = r.site_id WHERE r.id = ${id}`;
+  if (!race) return null;
+  const ants = await sql`SELECT * FROM ants WHERE race_id = ${id} ORDER BY ant`;
+  const steps = await sql`SELECT s.ant, s.n, s.tool, s.arg, s.result_kind, s.note, s.in_tokens, s.out_tokens, s.ms, s.at, p.path
+                          FROM steps s LEFT JOIN pages p ON p.id = s.page_id WHERE s.race_id = ${id} ORDER BY s.ant, s.n`;
+  return { race, ants, steps };
 }
 export async function finishRace(id, status = 'done') {
   await sql`UPDATE races SET status = ${status}, finished_at = now() WHERE id = ${id}`;

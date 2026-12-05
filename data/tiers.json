@@ -1,0 +1,9 @@
+{
+  "note": "The race trio: three price tiers from three providers, all called through Netlify AI Gateway. Every model here returned a valid tool call with token usage from Netlify in Day-0 T1/T2. List prices in data/prices.json. usd_cap is a per-ant safety stop set above the measured 15-step cost; a run stopped by it is reported as 'capped', never as a model outcome.",
+  "max_steps": 15,
+  "ants": [
+    { "ant": "cheap", "model": "gpt-5-nano", "provider": "openai", "effort": "low", "usd_cap": 0.01 },
+    { "ant": "mid", "model": "gemini-3.1-flash-lite", "provider": "gemini", "usd_cap": 0.02 },
+    { "ant": "top", "model": "claude-sonnet-5-5", "provider": "anthropic", "usd_cap": 0.1 }
+  ]
+}

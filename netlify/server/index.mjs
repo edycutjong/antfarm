@@ -3,8 +3,10 @@
 // over WebSocket to whoever watches the race. Every step is also in Netlify Database, so polling/replay never depend on the socket.
 import { upgradeWebSocket, getWebSockets, onShutdown } from '@netlify/server';
 import { timingSafeEqual, randomBytes } from 'node:crypto';
-import { runAnt } from '../../src/ant.mjs';
-import { store, sql, getSite, ingestSite, saveRace, saveStep, saveAnt, finishRace } from '../../src/store-pg.mjs';
+import { runAnt, MAX_STEPS } from '../../src/ant.mjs';
+import { providerOf } from '../../src/providers.mjs';
+import { store, sql, getSite, ingestSite, saveRace, saveStep, startAnt, saveAnt, finishRace, renameSite, getRace } from '../../src/store-pg.mjs';
+import tiers from '../../data/tiers.json' with { type: 'json' };
 import { buildLlmsTxtCopy } from '../../src/fixes.mjs';
 import { estimateCredits } from '../../src/cost.mjs';
 import tasks from '../../data/tasks.json' with { type: 'json' };
@@ -61,10 +63,11 @@ function wsHandler(req, url) {
 async function runRace({ site, task, ants, maxSteps, mode, note, usdCap }, emit) {
   const id = `${new Date().toISOString().slice(0, 10)}-${randomBytes(4).toString('hex')}`;
   await saveRace({ id, site_id: site.id, task_id: task.id, task: task.prompt, mode, note });
-  emit({ type: 'race', id, site: site.slug, task: task.id, ants: ants.map((a) => ({ ant: a.ant, model: a.model })) });
+  emit({ type: 'race', id, site: site.slug, task: task.id, maxSteps, ants: ants.map((a) => ({ ant: a.ant, model: a.model, provider: providerOf(a.model) })) });
   const results = await Promise.all(ants.map(async (a) => {
+    await startAnt(id, { ant: a.ant, model: a.model, provider: providerOf(a.model) });
     const row = await runAnt({
-      store, site, task, ant: a.ant, model: a.model, effort: a.effort, maxSteps, usdCap,
+      store, site, task, ant: a.ant, model: a.model, effort: a.effort, maxSteps, usdCap: a.usd_cap ?? usdCap,
       onStep: async (s) => { await saveStep(id, a.ant, s); emit({ type: 'step', race: id, ant: a.ant, ...s }); },
     });
     await saveAnt(id, row);
@@ -96,12 +99,8 @@ export default async function handler(req, context) {
 
   const m = path.match(/^\/api\/race\/([\w-]+)$/);
   if (m && req.method === 'GET') {
-    const [race] = await sql`SELECT * FROM races WHERE id = ${m[1]}`;
-    if (!race) return json({ error: 'not found' }, 404);
-    const ants = await sql`SELECT * FROM ants WHERE race_id = ${race.id} ORDER BY ant`;
-    const steps = await sql`SELECT s.ant, s.n, s.tool, s.arg, s.result_kind, s.note, s.in_tokens, s.out_tokens, s.ms, p.path
-                            FROM steps s LEFT JOIN pages p ON p.id = s.page_id WHERE s.race_id = ${race.id} ORDER BY s.at, s.ant, s.n`;
-    return json({ race, ants, steps });
+    const r = await getRace(m[1]);
+    return r ? json(r) : json({ error: 'not found' }, 404);
   }
 
   // ---- admin (token-gated; used by the Day-0 tests and seeding) ----
@@ -126,6 +125,12 @@ export default async function handler(req, context) {
       return json({ ok: true, site: r.site.slug, pages: r.pages, llms: copy.llms });
     }
 
+    if (path === '/api/admin/rename-site') {
+      // Freezes a crawl under a new slug (e.g. the Day-0 10-page fixture → 'acme-day0') with its races attached.
+      if (!body.from || !body.to || await getSite(body.to)) return json({ error: 'need from/to, and to must be free' }, 400);
+      return json({ ok: true, renamed: await renameSite(body.from, body.to, body.note ?? null) });
+    }
+
     if (path === '/api/admin/search') {
       const site = await getSite(body.slug);
       return json({ hits: site ? await store.search(site, body.q || '') : [] });
@@ -135,8 +140,9 @@ export default async function handler(req, context) {
       const site = await getSite(body.site);
       const task = tasks[body.task] ? { id: body.task, ...tasks[body.task] } : null;
       if (!site || !task) return json({ error: 'unknown site or task' }, 400);
-      const ants = (body.ants || []).slice(0, 5);
-      const maxSteps = Math.min(Number(body.maxSteps) || 10, 15);
+      // Default lineup = the three tiers in data/tiers.json; a test may pass its own ants (max 5).
+      const ants = (body.ants?.length ? body.ants : tiers.ants).slice(0, 5);
+      const maxSteps = Math.min(Number(body.maxSteps) || tiers.max_steps, MAX_STEPS);
       // Stream NDJSON; the race keeps going in the background if the client drops (waitUntil).
       const enc = new TextEncoder();
       let ctrl;
