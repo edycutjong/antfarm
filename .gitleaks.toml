@@ -1,0 +1,12 @@
+title = "antfarm gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Generated or third-party text that is not a secret"
+paths = [
+  '''package-lock\.json''',
+  '''^public/acme/''',
+  '''^evidence/''',
+]
