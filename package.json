@@ -1,0 +1,27 @@
+{
+  "name": "antfarm",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Watch three AI agents try a real task on your docs, through Netlify AI Gateway, and see exactly where they die.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --experimental-test-module-mocks --test test/*.test.mjs",
+    "crawl": "node scripts/crawl.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
+    "@google/genai": "^3.7.0",
+    "@netlify/database": "^2.0.4",
+    "@netlify/functions": "^6.1.2",
+    "@netlify/server": "^0.1.6",
+    "node-html-parser": "^9.0.12",
+    "openai": "^7.71.0"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^26.0.0"
+  }
+}
