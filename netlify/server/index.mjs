@@ -54,7 +54,7 @@ async function budgetView(req) {
     est_credits_cap: +usdToCredits(budget.est_usd_cap).toFixed(2), est_credits_spent: +usdToCredits(budget.est_usd_spent).toFixed(2),
     used_today: usedToday, ip_used_today: ipUsedToday, worst_case_usd: +reserve.toFixed(4), ant_caps_usd: liveCaps(),
     reserve_margin: RESERVE_MARGIN, caps_sum_usd: +capsSumUsd().toFixed(4),
-    resets: '00:00 UTC', options: LIVE_OPTIONS.filter((o) => have.has(o.site)).map(({ id, label, site, task }) => ({ id, label: label.replace('{pages}', have.get(o.site)?.page_count ?? '?').replace('{date}', have.get(o.site)?.crawled_at ? new Date(have.get(o.site).crawled_at).toISOString().slice(0, 10) : '?'), site, task })),
+    resets: '00:00 UTC', options: LIVE_OPTIONS.filter((o) => have.has(o.site)).map(({ id, label, site, task }) => ({ id, label: label.replace('{pages}', have.get(site)?.page_count ?? '?').replace('{date}', have.get(site)?.crawled_at ? new Date(have.get(site).crawled_at).toISOString().slice(0, 10) : '?'), site, task })),
   };
 }
 
