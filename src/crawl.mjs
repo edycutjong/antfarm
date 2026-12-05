@@ -22,6 +22,25 @@ export function htmlToPage(html, url) {
   return { title, text, words: countWords(text), links };
 }
 
+/** Absolute URLs linked from an llms.txt body (Markdown links and bare URLs). */
+export function parseLlmsTxtLinks(text, base) {
+  const out = new Set();
+  for (const m of (text || '').matchAll(/\]\(([^)\s]+)\)|(?<![(\w])(https?:\/\/[^\s)<>"]+)/g)) {
+    try { const u = new URL(m[1] ?? m[2].replace(/[.,;:!?]+$/, ""), base); u.hash = ''; out.add(u.toString()); } catch { /* not a URL */ }
+  }
+  return out;
+}
+
+/** Does llms.txt list a Markdown twin of this page (`/x.md`, `/x/index.md`, `/x.html` → `/x.md`)? */
+export function hasMdTwin(url, llmsLinks) {
+  if (!llmsLinks?.size) return false;
+  const u = new URL(url); u.hash = ''; u.search = '';
+  const s = u.toString();
+  const base = s.replace(/\.html?$/, '');
+  const candidates = s.endsWith('/') ? [s + 'index.md', s.replace(/\/$/, '') + '.md'] : [base + '.md', base + '/index.md'];
+  return candidates.some((c) => llmsLinks.has(c));
+}
+
 export const countWords = (t) => (t.match(/[\p{L}\p{N}][\p{L}\p{N}'’_.-]*/gu) ?? []).length;
 
 export function parseRobots(txt, ua = 'AntFarmBot') {
@@ -72,7 +91,11 @@ export async function crawl({ start, prefix = start, sitemap = null, max = 150, 
   const robotsRes = await politeFetch(origin + '/robots.txt').catch(() => null);
   const robotsTxt = robotsRes?.ok ? await robotsRes.text() : '';
   const allowed = parseRobots(robotsTxt);
-  const llmsRes = await politeFetch(origin + '/llms.txt', { method: 'HEAD' }).catch(() => null);
+  // llms.txt: fetched once, its links tell us which pages publish a Markdown twin for agents.
+  const llmsRes = await politeFetch(origin + '/llms.txt').catch(() => null);
+  const llmsText = llmsRes?.ok && /text\/(plain|markdown)/.test(llmsRes.headers.get('content-type') || '') ? await llmsRes.text() : '';
+  if (llmsRes && !llmsText) await llmsRes.body?.cancel().catch(() => {});
+  const llmsLinks = parseLlmsTxtLinks(llmsText, origin + '/llms.txt');
 
   const norm = (u) => { const x = new URL(u); x.hash = ''; x.search = ''; return x.toString(); };
   const queue = [norm(start)];
@@ -87,6 +110,7 @@ export async function crawl({ start, prefix = start, sitemap = null, max = 150, 
     }
   }
   const pages = [];
+  const skipped = [];
   let blocked = 0;
   // Two requests may be in flight; starts are still paced at `rps`.
   let inflight = 0;
@@ -106,7 +130,14 @@ export async function crawl({ start, prefix = start, sitemap = null, max = 150, 
       try { res = await politeFetch(url); } catch (e) { pages.push({ url, path, status: 0, title: '', text: '', words: 0, links: [], error: String(e.message || e) }); return; }
       const finalUrl = norm(res.url || url);
       const ctype = res.headers.get('content-type') || '';
-      if (!res.ok || !ctype.includes('html')) {
+      if (res.ok && !ctype.includes('html')) {
+        // Not a page (llms.txt, a .md twin, JSON...): never stored as a zero-word "page", only counted.
+        skipped.push({ url, status: res.status, ctype: ctype.split(';')[0] });
+        await res.body?.cancel();
+        return;
+      }
+      if (!res.ok) {
+        // Kept as a page row with its status, so links to it show up as dead links (404) in the graph.
         pages.push({ url, path, status: res.status, title: '', text: '', words: 0, links: [], ctype });
         await res.body?.cancel();
         return;
@@ -121,11 +152,13 @@ export async function crawl({ start, prefix = start, sitemap = null, max = 150, 
     }
   };
   await Promise.all([worker(), worker(), worker()]);
+  for (const p of pages) p.has_md_twin = hasMdTwin(p.url, llmsLinks);
   return {
-    start, prefix, pages,
+    start, prefix, pages, skipped,
     robots: { found: !!robotsTxt, blockedUrls: blocked },
     sitemapUrls,
-    llmsTxt: !!llmsRes?.ok,
+    llmsTxt: !!llmsText,
+    llmsLinks: llmsLinks.size,
     elapsedMs: Date.now() - t0,
     requests,
     queuedNotFetched: queue.length,

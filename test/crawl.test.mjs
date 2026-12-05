@@ -19,3 +19,13 @@ test('robots: longest match wins, Allow beats Disallow on tie', () => {
   assert.equal(ok('/public'), true);
 });
 test('word count', () => assert.equal(countWords("acme domains add www.example.com --force-https it's"), 6));
+import { parseLlmsTxtLinks, hasMdTwin } from '../src/crawl.mjs';
+test('llms.txt links tell which pages have a Markdown twin', () => {
+  const L = parseLlmsTxtLinks('# Docs\n- [A](/docs/a.md): first\n- [B](https://e.example/docs/b/index.md)\nAlso https://e.example/docs/c.md.\n', 'https://e.example/llms.txt');
+  assert.deepEqual([...L], ['https://e.example/docs/a.md', 'https://e.example/docs/b/index.md', 'https://e.example/docs/c.md']);
+  assert.equal(hasMdTwin('https://e.example/docs/a', L), true);
+  assert.equal(hasMdTwin('https://e.example/docs/a.html', L), true);
+  assert.equal(hasMdTwin('https://e.example/docs/b/', L), true);
+  assert.equal(hasMdTwin('https://e.example/docs/z', L), false);
+  assert.equal(hasMdTwin('https://e.example/docs/a', new Set()), false);
+});
