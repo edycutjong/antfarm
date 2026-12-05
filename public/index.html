@@ -5,20 +5,98 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ant Farm: watch AI agents try your docs</title>
 <meta name="description" content="Three AI agents at three price tiers try a real task on a docs site, through Netlify AI Gateway. See exactly where they die.">
-<style>
-  :root { color-scheme: dark; }
-  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0f1115; color: #e8e6e1; font: 17px/1.6 ui-sans-serif, system-ui, sans-serif; }
-  main { max-width: 38rem; padding: 2rem; }
-  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 .5rem; }
-  a { color: #f4b942; }
-  code { color: #b8c4ff; }
-</style>
+<meta name="theme-color" content="#0f0d0a">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+<link rel="modulepreload" href="/js/app.js">
+<link rel="preload" href="/data/featured.json" as="fetch" crossorigin>
 </head>
 <body>
+<header class="top">
+  <a class="brand" href="/" aria-label="Ant Farm home">
+    <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><g fill="currentColor"><circle cx="22" cy="16" r="3.4"/><circle cx="15.5" cy="16" r="3"/><circle cx="8" cy="16" r="4.6"/></g><g stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M13 16l-3-6M15.5 16l-1-6.5M18 16l1.5-6M13 16l-3 6M15.5 16l-1 6.5M18 16l1.5 6M24.5 14l3.5-4M24.5 18l3.5 4"/></g></svg>
+    <span>Ant Farm</span>
+  </a>
+  <p class="pitch">AI agents now read your docs more than people do. Watch three of them try a real task, and see exactly where they die.</p>
+</header>
+
 <main>
-  <h1>Ant Farm</h1>
-  <p>AI agents now read your docs more than people do. Ant Farm sends three of them, at three price tiers, to try a real task on a docs site and shows where each one dies.</p>
-  <p>Work in progress. The race view is being built. The test docs site the ants race on is at <a href="/acme/">/acme/</a>.</p>
+  <section class="race" aria-labelledby="race-title">
+    <div class="race-head">
+      <div class="race-title">
+        <p class="eyebrow" id="mode">Replay of a recorded race</p>
+        <h1 id="race-title">Loading the recorded race…</h1>
+        <p class="task" id="task"></p>
+      </div>
+      <div class="variant" id="variant" role="group" aria-label="Which docs" hidden>
+        <button type="button" data-role="before" aria-pressed="true">Docs as they are</button>
+        <button type="button" data-role="after" aria-pressed="false">With generated llms.txt</button>
+      </div>
+    </div>
+    <dl class="meta" id="meta" aria-live="polite"></dl>
+
+    <div class="arena">
+      <div class="stage-wrap">
+        <canvas id="stage" role="img" aria-label="The docs site as a graph of pages. Three coloured ants walk it; dead ends glow red. The full step list is below."></canvas>
+        <div id="tip" class="tip" hidden></div>
+        <p class="stage-status" id="stage-status" role="status">Loading the recorded race…</p>
+        <ul class="legend" aria-label="Legend">
+          <li><i class="lg page"></i>page</li>
+          <li><i class="lg js"></i>needs JavaScript</li>
+          <li><i class="lg orphan"></i>no links to it</li>
+          <li><i class="lg dead"></i>dead end</li>
+        </ul>
+      </div>
+      <aside class="ants" id="ants" aria-label="The three ants"></aside>
+    </div>
+
+    <div class="controls">
+      <button type="button" id="play" class="icon" aria-label="Pause">❚❚</button>
+      <button type="button" id="restart" class="icon" aria-label="Play from the start">↺</button>
+      <div class="speed" role="group" aria-label="Playback speed">
+        <button type="button" data-speed="1" aria-pressed="false">1×</button>
+        <button type="button" data-speed="2" aria-pressed="true">2×</button>
+        <button type="button" data-speed="4" aria-pressed="false">4×</button>
+      </div>
+      <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Replay position">
+      <span class="clock" id="clock">0.0 s</span>
+    </div>
+
+    <div class="actions">
+      <button type="button" id="fix" class="primary" disabled>Simulate fix: generate llms.txt</button>
+      <p class="fix-note" id="fix-note"></p>
+    </div>
+  </section>
+
+  <section class="report" id="report" aria-labelledby="report-title">
+    <h2 id="report-title">AX report</h2>
+    <p class="headline" id="headline"></p>
+    <div class="report-grid">
+      <div>
+        <h3 id="runs-title">How each ant did</h3>
+        <div class="table-wrap"><table id="runs"></table></div>
+      </div>
+      <div>
+        <h3>Top fixes, ranked by ant deaths</h3>
+        <ol class="fixes" id="fixes"></ol>
+        <p class="small">An ant death = an ant that hit this and did not solve the task.</p>
+      </div>
+    </div>
+    <h3>Estimated cost per success</h3>
+    <ul class="cps" id="cps"></ul>
+    <p class="small" id="sources"></p>
+  </section>
+
+  <section class="steps" aria-labelledby="log-title">
+    <h2 id="log-title">Every step, as recorded</h2>
+    <ol class="log" id="log"></ol>
+  </section>
 </main>
+
+<footer class="foot">
+  <p>Every race on this page is a recording of real model calls through Netlify AI Gateway, stored in Netlify Database and never edited. Crawled pages and races are stored and shown publicly. Cost is estimated: provider-reported tokens × published list price.</p>
+  <p>The Acme Cloud docs are a test site made for this app: <a href="/acme/">/acme/</a>.</p>
+</footer>
+<script type="module" src="/js/app.js"></script>
 </body>
 </html>

@@ -1,0 +1,309 @@
+// Ant Farm page: first paint is a recorded race already replaying (no form, no wait). Replay data comes from
+// Netlify Database through the Server (/api/replay/:id); if the Server is still waking, a snapshot exported from the
+// same rows paints first and the label says so until the database answers.
+import { layoutGraph, keyOf } from './layout.js';
+import { Timeline, DEAD, TIERS, pathKey } from './timeline.js';
+import { Stage, COLORS } from './stage.js';
+import { watchRace } from './stream.js';
+
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) { if (k === 'class') n.className = v; else if (k === 'style') n.style.cssText = v; else n.setAttribute(k, v); }
+  for (const k of kids.flat()) if (k != null && k !== false) n.append(k instanceof Node ? k : String(k));
+  return n;
+};
+const fmtInt = (n) => Number(n || 0).toLocaleString('en-US');
+const fmtUsd = (x) => { x = Number(x) || 0; return '$' + (x === 0 ? '0' : x < 0.001 ? x.toFixed(5) : x < 0.1 ? x.toFixed(4) : x.toFixed(3)); };
+const fmtWhen = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' UTC';
+const PROVIDER = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Google' };
+const baseSlug = (s) => String(s || '').split('+')[0];
+function siteName(slug) {
+  const base = baseSlug(slug), name = base === 'acme' ? 'Acme Cloud docs' : base;
+  return slug.endsWith('+llms') ? `${name} + generated llms.txt` : name;
+}
+
+const S = {
+  featured: null, replay: null, src: null, tl: null, pos: null, vt: 0, playing: true, speed: 2, live: null,
+  cache: new Map(), applied: -1, logCount: 0, ended: false,
+};
+const AF = (window.__antfarm = window.__antfarm || {});
+const stage = new Stage($('stage'), $('tip'));
+
+// ---------- loading ----------
+async function fetchJson(url, opts) { const r = await fetch(url, opts); if (!r.ok) throw new Error(`${url} → ${r.status}`); return r.json(); }
+
+async function loadReplay(id) {
+  if (S.cache.has(id)) return S.cache.get(id);
+  const t0 = performance.now();
+  const api = fetchJson(`/api/replay/${encodeURIComponent(id)}`).then((d) => ({ d, src: 'db', ms: Math.round(performance.now() - t0) }));
+  const snapUrl = S.featured?.snapshots?.[id];
+  const snap = snapUrl ? fetchJson(snapUrl).then((d) => ({ d, src: 'snapshot' })).catch(() => null) : Promise.resolve(null);
+  // Cold-start feedback while the Server wakes (budget: 20 s to first byte).
+  const status = $('stage-status');
+  const tick = setInterval(() => { status.textContent = `Waking Netlify Server… ${((performance.now() - t0) / 1000).toFixed(0)} s`; }, 500);
+  try {
+    const first = await Promise.race([api.catch(() => null), sleep(1500).then(() => null)]);
+    if (first) { S.cache.set(id, first); return first; }
+    const s = await snap;
+    if (s) {
+      api.then((r) => { S.cache.set(id, r); if (S.replay?.race.id === id) { S.src = 'db'; AF.source = 'db'; renderMeta(); } }).catch(() => {});
+      return s;
+    }
+    const r = await api; S.cache.set(id, r); return r;
+  } finally { clearInterval(tick); status.textContent = ''; }
+}
+
+// ---------- show a replay ----------
+function show({ d, src }, { keepLayout = false, autoplay = true } = {}) {
+  S.replay = d; S.src = src;
+  const sameSite = keepLayout && S.pos && baseSlug(S.shownSlug) === baseSlug(d.race.site_slug);
+  const prev = sameSite ? new Map([...S.nodesByKey].map(([k, n]) => [k, S.pos.get(n.id)])) : null;
+  if (prev) prev.slots = S.pos.slots;
+  const rootPath = new URL(d.race.root_url).pathname;
+  S.pos = layoutGraph(d.graph, { rootPath, prev });
+  S.nodesByKey = new Map(d.graph.nodes.map((n) => [keyOf(n.path), n]));
+  S.shownSlug = d.race.site_slug;
+  S.rootPath = rootPath;
+  S.tl = Timeline.fromReplay(d, d.graph.nodes);
+  S.outcomes = Object.fromEntries((d.report?.races?.[0]?.lines ?? []).filter((l) => l.outcome).map((l) => [l.ant, l]));
+  S.ants = d.ants.map((a) => a.ant).sort((a, b) => TIERS.indexOf(a) - TIERS.indexOf(b));
+  stage.setScene({ graph: d.graph, pos: S.pos, timeline: S.tl, rootPath, outcomes: S.outcomes });
+  S.vt = 0; S.applied = -1; S.logCount = 0; S.ended = false; S.playing = autoplay;
+  $('log').textContent = '';
+  renderHead(); renderMeta(); renderCards(); renderReport(); renderFix();
+  Object.assign(AF, { race: d.race.id, site: d.race.site_slug, source: src, events: S.tl.events.length, duration: +S.tl.duration.toFixed(2), nodes: d.graph.nodes.length });
+  const u = new URL(location.href);
+  if (u.searchParams.get('race') !== d.race.id && !S.live) { u.searchParams.set('race', d.race.id); history.replaceState(null, '', u); }
+}
+
+function renderHead() {
+  const d = S.replay;
+  const eyebrow = $('mode');
+  eyebrow.className = 'eyebrow' + (S.live ? ' live' : '');
+  eyebrow.textContent = S.live ? 'Live race: streaming every step' : d.pair?.role === 'before' ? 'Replay of the re-race on a fixed copy' : 'Replay of a recorded race';
+  const pages = d.graph.nodes.filter((n) => n.kind === 'page').length;
+  $('race-title').textContent = `${siteName(d.race.site_slug)} · ${pages} pages${baseSlug(d.race.site_slug) === 'acme' ? ' (a test site)' : ''}`;
+  $('task').replaceChildren(el('b', {}, 'Task: '), d.race.task);
+  const v = $('variant');
+  v.hidden = !d.pair;
+  const role = d.pair?.role === 'before' ? 'after' : 'before';
+  for (const b of v.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.role === role));
+}
+
+function renderMeta() {
+  const d = S.replay;
+  const tot = d.report?.races?.[0]?.totals ?? { steps: d.steps.length, in_tokens: 0, out_tokens: 0, est_usd: 0 };
+  const cpu = d.prices?.credits_per_usd ?? 180;
+  const item = (k, v, cls = '') => el('div', { class: cls }, el('dt', {}, k), el('dd', {}, v));
+  $('meta').replaceChildren(
+    item('Recorded', fmtWhen(d.race.started_at)),
+    item('Models', d.ants.map((a) => a.model).join(' · ')),
+    item('Steps', fmtInt(tot.steps)),
+    item('Tokens', `${fmtInt(tot.in_tokens)} in · ${fmtInt(tot.out_tokens)} out`),
+    item('Cost', `${fmtUsd(tot.est_usd)} est. (≈${(tot.est_usd * cpu).toFixed(1)} credits)`),
+    item('Data', S.src === 'db' ? 'Netlify Database' : 'snapshot of the database rows (Server waking)', 'src' + (S.src === 'db' ? '' : ' snap')),
+  );
+}
+
+// ---------- ant cards ----------
+function priceLine(model) {
+  const p = S.replay.prices?.models?.[model];
+  return p ? `$${p.usd_per_mtok_in} in / $${p.usd_per_mtok_out} out per M tokens` : 'price not listed';
+}
+function renderCards() {
+  const d = S.replay;
+  $('ants').replaceChildren(...S.ants.map((ant) => {
+    const a = d.ants.find((x) => x.ant === ant);
+    return el('article', { class: 'ant', id: `ant-${ant}`, style: `--c:${COLORS[ant]}` },
+      el('header', {}, el('span', { class: 'tier' }, ant), el('span', { class: 'model' }, a.model), el('span', { class: 'prov' }, `${PROVIDER[a.provider] ?? a.provider} · ${priceLine(a.model)}`)),
+      el('p', { class: 'now' }, 'At the docs home page.'),
+      el('dl', {}, el('dt', {}, 'hops'), el('dt', {}, 'tokens'), el('dt', {}, 'est. cost'),
+        el('dd', { 'data-k': 'hops' }, '0'), el('dd', { 'data-k': 'tok' }, '0'), el('dd', { 'data-k': 'usd' }, '$0')),
+      el('p', { class: 'out', 'aria-live': 'polite' }));
+  }));
+}
+
+const short = (p) => { const k = keyOf(p), r = keyOf(S.rootPath); return k === r ? '/ (home)' : k.startsWith(r + '/') ? k.slice(r.length) : k; };
+function describe(e) {
+  const s = e.step;
+  if (e.tool === 'search') return [`search “${s.arg}” → `, e.hits.length ? `${e.hits.length} hits: ${String(s.note).split(/\s+/).filter(Boolean).map(short).join(', ')}` : el('span', { class: 'bad' }, 'no hits')];
+  if (e.tool === 'open' || e.tool === 'follow') {
+    const where = s.path ? short(s.path) : short(pathKey(s.arg));
+    return [`${e.tool} ${where}`, DEAD[e.kind] ? el('span', { class: 'bad' }, ` → ${DEAD[e.kind]}`) : ''];
+  }
+  if (e.tool === 'answer') return [el('span', { class: 'ans' }, `answer, citing ${s.arg ? short(pathKey(s.arg)) : '(nothing)'}: `), `“${String(s.note).slice(0, 160)}${String(s.note).length > 160 ? '…' : ''}”`];
+  return [`${e.tool}: `, el('span', { class: 'bad' }, s.note || e.kind)];
+}
+
+function applyUpTo(vt) {
+  const evs = S.tl.events;
+  let idx = 0; while (idx < evs.length && evs[idx].t <= vt) idx++;
+  if (idx === S.applied && !S.forceCards) return;
+  S.forceCards = false;
+  const d = S.replay;
+  for (const ant of S.ants) {
+    const mine = evs.slice(0, idx).filter((e) => e.ant === ant);
+    const card = $(`ant-${ant}`); if (!card) continue;
+    const a = d.ants.find((x) => x.ant === ant);
+    const p = d.prices?.models?.[a.model];
+    const tin = mine.reduce((s, e) => s + (e.step.in_tokens || 0), 0), tout = mine.reduce((s, e) => s + (e.step.out_tokens || 0), 0);
+    const answered = mine.some((e) => e.tool === 'answer') || (S.ended && a.outcome);
+    const out = S.outcomes[ant];
+    const usd = answered && out ? out.est_usd : p ? (tin * p.usd_per_mtok_in + tout * p.usd_per_mtok_out) / 1e6 : 0;
+    card.querySelector('[data-k=hops]').textContent = `${mine.length} / 15`;
+    card.querySelector('[data-k=tok]').textContent = `${fmtInt(tin)} in · ${fmtInt(tout)} out`;
+    card.querySelector('[data-k=usd]').textContent = fmtUsd(usd);
+    const last = mine[mine.length - 1];
+    card.querySelector('.now').replaceChildren(...(last ? describe(last) : ['At the docs home page.']));
+    const o = card.querySelector('.out');
+    if (answered && out) {
+      o.className = 'out ' + (out.solved ? 'ok' : 'no');
+      const f = out.facts;
+      o.replaceChildren(`${out.solved ? '✓ solved' : '✕ not solved'} in ${out.hops} hops`,
+        f && !out.solved ? el('small', {}, `missing ${f.missing.join(', ')}${f.stale.length ? ` · mentions outdated ${f.stale.join(', ')}` : ''}`) : '');
+    }
+    else o.textContent = '';
+  }
+  // step log: incremental while playing forward, rebuilt when scrubbing back
+  const log = $('log');
+  if (idx < S.logCount) { log.textContent = ''; S.logCount = 0; }
+  for (let i = S.logCount; i < idx; i++) {
+    const e = evs[i];
+    log.append(el('li', { class: S.applied >= 0 && idx - i <= 3 ? 'new' : '' },
+      el('span', { class: 't' }, `${e.t.toFixed(1)} s`), el('span', { class: 'who', style: `color:${COLORS[e.ant]}` }, `${e.ant} #${e.n}`), el('span', { class: 'what' }, ...describe(e))));
+  }
+  if (idx > S.logCount && S.playing) log.scrollTop = log.scrollHeight;
+  S.logCount = idx; S.applied = idx;
+}
+
+// ---------- report ----------
+function renderReport() {
+  const d = S.replay, rep = d.report;
+  if (!rep) return;
+  const cpu = d.prices?.credits_per_usd ?? 180;
+  const cg = rep.cheapest_good_enough;
+  const variantName = (slug) => (slug?.endsWith('+llms') ? 'with the generated llms.txt' : 'on the docs as they are');
+  $('headline').replaceChildren(...(cg
+    ? ['Cheapest model that’s good enough: ', el('b', {}, cg.model), ` (${variantName(cg.site)})`, el('small', {}, `Solved in ${cg.hops} hops for ${fmtUsd(cg.est_usd)} est., the lowest estimated cost of any run that solved this task. Computed from the race logs.`)]
+    : ['Cheapest model that’s good enough: ', el('span', { class: 'none' }, 'none of the three'), el('small', {}, `No ant solved this task in the recorded ${rep.races.length > 1 ? 'races' : 'race'}. Computed from the race logs; it fills in only when an ant actually solves the task.`)]));
+
+  // runs table: one race, or before → after when the pair exists
+  const races = rep.races;
+  const before = d.pair?.role === 'before' ? races[1] : races[0];
+  const after = d.pair ? (d.pair.role === 'before' ? races[0] : races[1]) : null;
+  const cell = (l) => (l ? [el('span', { class: l.solved ? 'ok' : 'no' }, l.solved ? '✓ solved' : '✕ ' + l.label), el('br'), `${l.hops} hops · ${fmtUsd(l.est_usd)}`,
+    l.facts?.stale.length && !l.solved ? [el('br'), el('span', { class: 'small' }, `mentions outdated ${l.facts.stale.join(', ')}`)] : ''] : ['—']);
+  const firstDeath = (l) => (l?.dead_ends?.[0] ? `${short(l.dead_ends[0].path)}: ${l.dead_ends[0].label}` : '—');
+  const head = after
+    ? el('tr', {}, el('th', {}, 'ant'), el('th', {}, 'docs as they are'), el('th', {}, 'with llms.txt'), el('th', {}, 'first dead end (before)'))
+    : el('tr', {}, el('th', {}, 'ant'), el('th', {}, 'result'), el('th', {}, 'tokens in / out'), el('th', {}, 'first dead end'));
+  const rows = before.lines.slice().sort((a, b) => TIERS.indexOf(a.ant) - TIERS.indexOf(b.ant)).map((l) => {
+    const sw = el('span', { class: 'sw', style: `background:${COLORS[l.ant]}` });
+    const who = el('td', {}, sw, el('b', {}, l.model), el('br'), el('span', { class: 'small' }, l.ant));
+    if (after) { const m = after.lines.find((x) => x.model === l.model); return el('tr', {}, who, el('td', { class: 'num' }, ...cell(l)), el('td', { class: 'num' }, ...cell(m)), el('td', {}, firstDeath(l))); }
+    return el('tr', {}, who, el('td', { class: 'num' }, ...cell(l)), el('td', { class: 'num' }, `${fmtInt(l.in_tokens)} / ${fmtInt(l.out_tokens)}`), el('td', {}, firstDeath(l)));
+  });
+  $('runs-title').textContent = after ? 'Before and after the fix (same task, same three models)' : 'How each ant did';
+  $('runs').replaceChildren(el('thead', {}, head), el('tbody', {}, ...rows));
+
+  $('fixes').replaceChildren(...(rep.fixes.length ? rep.fixes.map((f) => el('li', {}, f.fix, el('small', {}, `${f.why} · ${f.deaths} ant death${f.deaths === 1 ? '' : 's'}, ${f.hits} hit${f.hits === 1 ? '' : 's'}`))) : [el('li', {}, 'No dead ends recorded.')]));
+  $('cps').replaceChildren(...rep.cost_per_success.map((c) => el('li', {}, el('b', {}, c.model), ': ',
+    c.per_success != null ? `${fmtUsd(c.per_success)} per success (≈${(c.per_success * cpu).toFixed(2)} credits)` : el('span', { class: 'no' }, 'no success yet'),
+    el('span', { class: 'small' }, ` · ${c.solved} of ${c.runs} run${c.runs === 1 ? '' : 's'} solved`))));
+  $('sources').textContent = `Estimated cost = provider-reported tokens × list price (${d.prices?.source ?? 'data/prices.json'}, fetched ${d.prices?.fetched ?? '?'}). 1 USD of AI Gateway use = ${cpu} Netlify credits (Netlify docs). Graded against the task's facts; the model's own claim never counts.`;
+}
+
+// ---------- simulate fix ----------
+function renderFix() {
+  const d = S.replay, btn = $('fix'), note = $('fix-note');
+  if (S.live) { btn.disabled = true; note.textContent = 'Watching a live race.'; return; }
+  if (d.pair?.role === 'after') {
+    btn.disabled = false; btn.textContent = 'Simulate fix: generate llms.txt';
+    note.textContent = 'Plays the recorded re-race: the same three models, the same task, on a copy of these docs with a generated llms.txt and a Markdown twin of every page. Nothing else changed.';
+  } else if (d.pair?.role === 'before') {
+    btn.disabled = false; btn.textContent = 'Back to the docs as they are';
+    note.textContent = 'This copy adds /llms.txt and a Markdown twin of every page (green). The pages themselves are unchanged.';
+  } else {
+    btn.disabled = true; btn.textContent = 'Simulate fix: generate llms.txt';
+    note.textContent = 'The re-race on the fixed copy has not been recorded yet for this race.';
+  }
+}
+async function goPair(role) {
+  const d = S.replay;
+  if (!d.pair) return;
+  const want = d.pair.role === role ? d.pair.id : null;
+  if (!want) return;
+  $('fix').disabled = true;
+  const r = await loadReplay(want);
+  show(r, { keepLayout: true });
+}
+$('fix').addEventListener('click', () => goPair(S.replay?.pair?.role === 'after' ? 'after' : 'before'));
+for (const b of $('variant').querySelectorAll('button')) b.addEventListener('click', () => goPair(b.dataset.role));
+
+// ---------- controls ----------
+const setPlaying = (p) => { S.playing = p; $('play').textContent = p ? '❚❚' : '▶'; $('play').setAttribute('aria-label', p ? 'Pause' : 'Play'); };
+$('play').addEventListener('click', () => { if (S.ended) { S.vt = 0; S.ended = false; } setPlaying(!S.playing); });
+$('restart').addEventListener('click', () => { S.vt = 0; S.ended = false; setPlaying(true); });
+for (const b of document.querySelectorAll('.speed button')) b.addEventListener('click', () => {
+  S.speed = Number(b.dataset.speed);
+  for (const x of document.querySelectorAll('.speed button')) x.setAttribute('aria-pressed', String(x === b));
+});
+$('scrub').addEventListener('input', (e) => { if (S.live) return; S.vt = (e.target.value / 1000) * (S.tl.duration + 1); S.ended = false; S.forceCards = true; });
+document.addEventListener('keydown', (e) => { if (e.code === 'Space' && !/INPUT|BUTTON|TEXTAREA/.test(document.activeElement?.tagName)) { e.preventDefault(); $('play').click(); } });
+
+let lastFrame = performance.now();
+function frame(now) {
+  const dt = Math.min(0.1, (now - lastFrame) / 1000); lastFrame = now;
+  if (S.tl) {
+    if (S.live) S.vt = (performance.now() - S.live.t0) / 1000;
+    else if (S.playing) {
+      S.vt += dt * S.speed;
+      if (S.vt >= S.tl.duration + 1) { S.vt = S.tl.duration + 1; S.ended = true; S.forceCards = true; setPlaying(false); }
+    }
+    applyUpTo(S.vt);
+    stage.draw(S.vt, S.ants);
+    const total = S.tl.duration;
+    $('clock').textContent = S.live ? `${S.vt.toFixed(1)} s · live` : `${Math.min(S.vt, total).toFixed(1)} s / ${total.toFixed(1)} s · ${S.speed}× real time`;
+    if (!S.live && document.activeElement !== $('scrub')) $('scrub').value = String(Math.round((S.vt / (total + 1)) * 1000));
+    AF.vt = +S.vt.toFixed(2);
+  }
+  requestAnimationFrame(frame);
+}
+
+// ---------- live ----------
+async function startLive(id) {
+  const r = await loadReplay(id);
+  S.live = { t0: performance.now() };
+  show(r, { autoplay: true });
+  const already = S.tl.duration;
+  S.live.t0 = performance.now() - already * 1000;
+  const status = $('stage-status');
+  watchRace(id, {
+    onStep: (s) => { S.tl.add(s, (performance.now() - S.live.t0) / 1000); },
+    onAnt: (a) => { const ant = S.replay.ants.find((x) => x.ant === a.ant); if (ant) Object.assign(ant, a); },
+    onStatus: (st) => { status.textContent = `Streaming: ${st.ws_steps} steps over Netlify Server WebSocket (${st.ws_state}) · ${st.poll_steps} via Netlify Database polling`; },
+    onDone: async () => {
+      status.textContent = 'Race finished. Loading the recording…';
+      S.cache.delete(id);
+      await sleep(800);
+      const fin = await loadReplay(id);
+      S.live = null; show(fin, { autoplay: false });
+      S.vt = S.tl.duration + 1; S.ended = true; S.forceCards = true; setPlaying(false);
+      status.textContent = '';
+    },
+  });
+}
+
+// ---------- boot ----------
+(async () => {
+  requestAnimationFrame(frame);
+  try { S.featured = await fetchJson('/data/featured.json'); } catch { S.featured = null; }
+  const q = new URLSearchParams(location.search);
+  if (q.get('live')) return startLive(q.get('live'));
+  const id = q.get('race') || S.featured?.default;
+  if (!id) { $('race-title').textContent = 'No recorded race yet'; return; }
+  try { show(await loadReplay(id)); }
+  catch (e) { $('race-title').textContent = 'Could not load the recorded race'; $('stage-status').textContent = String(e.message || e); }
+})();
