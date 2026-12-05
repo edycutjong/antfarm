@@ -2,13 +2,15 @@
 // then read the race back from Netlify Database and write an evidence file with per-model tokens and estimated cost.
 // usage: node scripts/race.mjs <site> <task> <apiBase> [--out evidence/race-YYYY-MM-DD.json] [--note "..."] [--mode test|seed]
 //        node scripts/race.mjs --export <raceId> <apiBase> [--out file]      (no model calls: export a stored race)
+//        --caps 0.005,0.01,0.059  per-ant safety caps in est. USD for the three tiers (a capped run is reported 'capped')
 // Spends AI Gateway credits unless --export. The admin token is read from ~/.config/antfarm/admin-token (never this repo).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import prices from '../data/prices.json' with { type: 'json' };
+import tiers from '../data/tiers.json' with { type: 'json' };
 
 const args = process.argv.slice(2);
-const FLAGS = new Set(['--out', '--note', '--mode', '--export']);
+const FLAGS = new Set(['--out', '--note', '--mode', '--export', '--caps']);
 const opt = (k, d) => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : d; };
 const pos = args.filter((a, i) => !a.startsWith('--') && !FLAGS.has(args[i - 1]));
 
@@ -28,12 +30,20 @@ export function summarize(r) {
   };
 }
 
+// Same trio as data/tiers.json; only the per-ant safety caps change when --caps is given.
+function capped() {
+  const caps = opt('--caps', null)?.split(',').map(Number);
+  if (!caps) return undefined;
+  if (caps.length !== tiers.ants.length || caps.some((c) => !(c > 0))) throw new Error('--caps needs one positive number per tier');
+  return tiers.ants.map((a, i) => ({ ...a, usd_cap: caps[i] }));
+}
+
 async function runLive(site, task, apiBase) {
   const token = readFileSync(`${homedir()}/.config/antfarm/admin-token`, 'utf8').trim();
   const res = await fetch(new URL('/api/admin/run', apiBase), {
     method: 'POST',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ site, task, mode: opt('--mode', 'test'), note: opt('--note', null) }),
+    body: JSON.stringify({ site, task, mode: opt('--mode', 'test'), note: opt('--note', null), ants: capped() }),
   });
   if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
   const dec = new TextDecoder();
