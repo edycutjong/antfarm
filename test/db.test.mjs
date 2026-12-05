@@ -16,6 +16,7 @@ const hasPg = spawnSync('initdb', ['--version']).status === 0 && spawnSync('pg_c
 const opts = { skip: hasPg ? false : 'no local Postgres (initdb/pg_ctl) on PATH' };
 
 const script = [];
+mock.module('@netlify/server', { namedExports: { upgradeWebSocket: () => { throw new Error('no sockets in tests'); }, getWebSockets: () => [], onShutdown: () => {} } });
 mock.module('../src/providers.mjs', { namedExports: { callWithTools: async () => script.shift(), providerOf: () => 'openai' } });
 
 let dir, http, origin, S, crawlResult, site;
@@ -280,4 +281,53 @@ test('seeding copy: export pages a table verbatim; import refuses a non-empty ta
   assert.equal(await S.importRows('sites', rows, { first: false }), 0);   // same ids again: nothing inserted, nothing overwritten
   assert.equal(await S.importRows('pages', pages, { done: true }), 0);
   await assert.rejects(S.exportRows('users', { slugs: [], modes: [] }), /unknown table/);
+});
+
+test('POST /api/live/race end to end on the real handler + Postgres: gate, reservation, three ants, recording, settle to the estimate', opts, async () => {
+  process.env.ANTFARM_ADMIN_TOKEN = 'test-token';
+  const { default: handler } = await import('../netlify/server/index.mjs');
+  const tiers = JSON.parse(readFileSync(join(here, '..', 'data', 'tiers.json'), 'utf8'));
+  let pending = null;
+  const ctx = { waitUntil: (p) => { pending = p; } };
+  const post = (path, body, ip = '203.0.113.7', headers = {}) => handler(new Request(`https://x.example${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-nf-client-connection-ip': ip, ...headers }, body: JSON.stringify(body) }), ctx);
+  const admin = (body) => post('/api/admin/budget', body, '203.0.113.9', { authorization: 'Bearer test-token' });
+  const before = await S.getBudget('x');
+
+  assert.equal((await post('/api/live/race', { option: 'acme' })).status, 403);                   // closed by default
+  assert.equal((await post('/api/live/race', null)).status, 400);                                  // junk body: a plain 400, no stack
+  await admin({ live_enabled: true, per_ip_daily: 1, global_daily: 5, est_usd_cap: 1 });
+
+  // one scripted answer per ant (the mocked provider): two wrong, one with all four facts
+  const usage = { in: 1000, out: 100, cached: 0 };
+  const ans = (text) => ({ provider: 'openai', toolCall: { name: 'answer', args: { text, cited_url: '/acme/changelog' } }, usage, ms: 1, stop: 'tool_calls' });
+  script.length = 0;
+  script.push(ans('acme domains add www.example.com --force-https, CNAME ingress.acme-cloud.example'), ans('use --https-redirect'), ans('not sure'));
+  const res = await post('/api/live/race', { option: 'acme' });
+  assert.equal(res.status, 200);
+  const { id, reserved_usd } = await res.json();
+  assert.match(id, /^\d{4}-\d{2}-\d{2}-[0-9a-f]{8}$/);
+  assert.ok(reserved_usd > 0.07);
+  await pending;
+
+  const r = await S.getRace(id);
+  assert.deepEqual([r.race.mode, r.race.status, r.ants.length, r.steps.length], ['live', 'done', 3, 3]);
+  assert.deepEqual(r.ants.map((a) => a.ant).sort(), tiers.ants.map((a) => a.ant).sort());
+  assert.equal(r.ants.filter((a) => a.outcome === 'solved').length, 1);                           // graded on facts, not on the ant's say-so
+  const actual = r.ants.reduce((t, a) => t + Number(a.est_usd), 0);
+  assert.ok(actual > 0 && actual < reserved_usd);
+  const after = await S.getBudget('x');
+  assert.ok(Math.abs((after.budget.est_usd_spent - before.budget.est_usd_spent) - actual) < 1e-7);   // reservation replaced by the recorded estimate
+  const [log] = await S.sql`SELECT race_id, est_usd::float AS est_usd, reserved_usd::float AS reserved_usd FROM live_log WHERE race_id = ${id}`;
+  assert.ok(Math.abs(log.est_usd - actual) < 1e-7 && log.reserved_usd > actual);
+
+  // the same connection is refused a second race today; another connection is not; nothing else was spent by the refusal
+  const again = await post('/api/live/race', { option: 'acme' });
+  assert.deepEqual([again.status, (await again.json()).reason], [429, 'per_ip']);
+  assert.equal((await S.getBudget('x')).budget.est_usd_spent, after.budget.est_usd_spent);
+  assert.ok((await S.listRaces()).some((x) => x.id === id && x.mode === 'live'));
+  const poll = await handler(new Request(`https://x.example/api/race/${id}/steps`), ctx);
+  assert.equal((await poll.json()).steps.length, 3);
+  assert.equal((await handler(new Request('https://x.example/api/race/x/steps?after=garbage'), ctx)).status, 400);
+  await admin({ live_enabled: false });
+  assert.equal((await post('/api/live/race', { option: 'acme' }, '198.51.100.1')).status, 403);   // the switch closes it again, no deploy
 });
