@@ -1,0 +1,105 @@
+// Netlify Database (Postgres) store: the ants' search engine is Postgres full-text search over the crawled pages.
+import { getDatabase } from '@netlify/database';
+
+let db;
+// Netlify injects NETLIFY_DB_URL everywhere on production. On CLI deploy-preview drafts (Dec 2026, Server in Early Access)
+// the Server runtime does not get it, while Functions do; ANTFARM_PREVIEW_DB_URL (a deploy-preview-scoped secret holding
+// the preview branch's connection string) fills that gap. Production never uses it.
+const open = () => (process.env.NETLIFY_DB_URL || !process.env.ANTFARM_PREVIEW_DB_URL
+  ? getDatabase()
+  : getDatabase({ connectionString: process.env.ANTFARM_PREVIEW_DB_URL }));
+export const sql = (...a) => (db ??= open()).sql(...a);
+export const pool = () => (db ??= open()).pool;
+
+export const store = {
+  async search(site, q) {
+    // websearch semantics first (all terms), then any-term fallback so long natural queries still find pages.
+    let rows = await sql`
+      SELECT url, path, title, ts_headline('english', text_nojs, q, 'MaxWords=25, MinWords=8, StartSel="", StopSel=""') AS snippet
+      FROM pages, websearch_to_tsquery('english', ${q}) q
+      WHERE site_id = ${site.id} AND tsv @@ q ORDER BY ts_rank(tsv, q) DESC LIMIT 5`;
+    if (!rows.length) {
+      rows = await sql`
+        WITH lex AS (SELECT string_agg(quote_literal(lexeme), ' | ') AS t FROM unnest(to_tsvector('english', ${q})))
+        SELECT url, path, title, ts_headline('english', text_nojs, to_tsquery('english', lex.t), 'MaxWords=25, MinWords=8, StartSel="", StopSel=""') AS snippet
+        FROM pages, lex
+        WHERE lex.t IS NOT NULL AND site_id = ${site.id} AND tsv @@ to_tsquery('english', lex.t)
+        ORDER BY ts_rank(tsv, to_tsquery('english', lex.t)) DESC LIMIT 5`;
+    }
+    return rows.map((r) => ({ ...r, snippet: (r.snippet || '').replace(/\s+/g, ' ').trim() }));
+  },
+
+  async open(site, target) {
+    let url;
+    try { url = new URL(target, site.root_url).toString(); } catch { return null; }
+    const bare = url.replace(/\/index\.html?$/, '/').replace(/\.html?$/, '');
+    const candidates = [...new Set([url, bare, bare.endsWith('/') ? bare : bare + '/', bare.replace(/\/$/, '')])];
+    const rows = await sql`SELECT id, url, path, title, status, text_nojs, words_nojs FROM pages WHERE site_id = ${site.id} AND url = ANY(${candidates}) LIMIT 1`;
+    return rows[0] ?? null;
+  },
+
+  async links(page) {
+    return sql`SELECT dst_url, dst_id, anchor FROM edges WHERE src_id = ${page.id} ORDER BY dst_url`;
+  },
+};
+
+export async function getSite(slug) {
+  const rows = await sql`SELECT * FROM sites WHERE slug = ${slug}`;
+  return rows[0] ?? null;
+}
+
+/** Replace a site's crawl with `crawl` ({ pages: [{url,path,title,status,text,words,links,text_js?,words_js?}], ... }). */
+export async function ingestSite({ slug, root_url, parent_id = null, crawl, llms_txt = false, note = null }) {
+  const client = await pool().connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('DELETE FROM sites WHERE slug = $1', [slug]);
+    const { rows: [site] } = await client.query(
+      'INSERT INTO sites (slug, root_url, parent_id, crawled_at, page_count, robots_ok, llms_txt, crawl_note) VALUES ($1,$2,$3,now(),$4,$5,$6,$7) RETURNING *',
+      [slug, root_url, parent_id, crawl.pages.length, crawl.robots?.found ?? null, llms_txt, note]);
+    const ids = new Map();
+    for (const p of crawl.pages) {
+      const { rows: [r] } = await client.query(
+        `INSERT INTO pages (site_id, url, path, title, status, text_nojs, words_nojs, text_js, words_js, has_md_twin)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (site_id, url) DO NOTHING RETURNING id`,
+        [site.id, p.url, p.path, p.title ?? '', p.status, p.text ?? '', p.words ?? 0, p.text_js ?? null, p.words_js ?? null, !!p.has_md_twin]);
+      if (r) ids.set(p.url, r.id);
+    }
+    const inbound = new Set();
+    for (const p of crawl.pages) {
+      const src = ids.get(p.url);
+      if (!src) continue;
+      for (const l of p.links ?? []) {
+        const dst = ids.get(l.href) ?? ids.get(l.href.replace(/index\.html$/, '')) ?? null;
+        if (dst && dst !== src) inbound.add(dst);
+        await client.query('INSERT INTO edges (site_id, src_id, dst_url, dst_id, anchor) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING',
+          [site.id, src, l.href, dst, l.anchor ?? '']);
+      }
+    }
+    const rootId = ids.get(root_url);
+    const orphans = [...ids.values()].filter((id) => id !== rootId && !inbound.has(id));
+    if (orphans.length) await client.query('UPDATE pages SET orphan = TRUE WHERE id = ANY($1)', [orphans]);
+    await client.query('COMMIT');
+    return { site, pages: ids.size, orphans: orphans.length };
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+export async function saveRace(r) {
+  await sql`INSERT INTO races (id, site_id, task_id, task, mode, note) VALUES (${r.id}, ${r.site_id}, ${r.task_id}, ${r.task}, ${r.mode}, ${r.note ?? null})`;
+}
+export async function saveStep(raceId, ant, s) {
+  await sql`INSERT INTO steps (race_id, ant, n, tool, arg, page_id, result_kind, note, in_tokens, out_tokens, ms)
+            VALUES (${raceId}, ${ant}, ${s.n}, ${s.tool}, ${s.arg ?? ''}, ${s.page_id ?? null}, ${s.result_kind}, ${s.note ?? ''}, ${s.in_tokens ?? 0}, ${s.out_tokens ?? 0}, ${s.ms ?? 0})`;
+}
+export async function saveAnt(raceId, a) {
+  await sql`INSERT INTO ants (race_id, ant, provider, model, outcome, steps, in_tokens, out_tokens, cached_tokens, est_usd, answer, cited_url, grade_reason)
+            VALUES (${raceId}, ${a.ant}, ${a.provider}, ${a.model}, ${a.outcome}, ${a.steps}, ${a.in_tokens}, ${a.out_tokens}, ${a.cached_tokens}, ${a.est_usd}, ${a.answer}, ${a.cited_url}, ${a.grade_reason})`;
+}
+export async function finishRace(id, status = 'done') {
+  await sql`UPDATE races SET status = ${status}, finished_at = now() WHERE id = ${id}`;
+}
