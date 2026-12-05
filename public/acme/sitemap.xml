@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>/acme/</loc></url>
+  <url><loc>/acme/getting-started</loc></url>
+  <url><loc>/acme/deploys</loc></url>
+  <url><loc>/acme/cli</loc></url>
+  <url><loc>/acme/networking/</loc></url>
+  <url><loc>/acme/networking/tls</loc></url>
+  <url><loc>/acme/pricing</loc></url>
+  <url><loc>/acme/changelog</loc></url>
+  <url><loc>/acme/guides/custom-domains-v1</loc></url>
+  <url><loc>/acme/networking/custom-domains</loc></url>
+</urlset>

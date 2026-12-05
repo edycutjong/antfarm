@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HTTPS and certificates · Acme Cloud Docs</title><link rel="stylesheet" href="/acme/assets/docs.css"></head>
+<body><header><a class="brand" href="/acme/">Acme Cloud Docs</a></header>
+<nav><a href="/acme/">Home</a><a href="/acme/getting-started">Getting started</a><a href="/acme/deploys">Deploys</a><a href="/acme/cli">CLI reference</a><a href="/acme/networking/">Networking</a><a href="/acme/pricing">Pricing</a><a href="/acme/changelog">Changelog</a></nav>
+<main><h1>HTTPS and certificates</h1>
+<p>Acme Cloud issues a certificate for every custom domain as soon as its DNS record resolves. Issuance usually takes under a minute.</p>
+<h2>Redirect HTTP to HTTPS</h2>
+<p>By default, both HTTP and HTTPS are served. To force HTTPS, add the domain with the <code>--force-https</code> flag, for example <code>acme domains add www.example.com --force-https</code>. Visitors on HTTP then get a 301 redirect.</p>
+<p>The DNS record itself is described in <a href="/acme/networking/custom-domains">Custom domains</a>.</p></main><footer>Acme Cloud is a fictional platform used as a test fixture by Ant Farm.</footer></body></html>

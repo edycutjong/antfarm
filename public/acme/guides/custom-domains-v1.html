@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Custom domains (CLI 1.x) · Acme Cloud Docs</title><link rel="stylesheet" href="/acme/assets/docs.css"></head>
+<body><header><a class="brand" href="/acme/">Acme Cloud Docs</a></header>
+<nav><a href="/acme/">Home</a><a href="/acme/getting-started">Getting started</a><a href="/acme/deploys">Deploys</a><a href="/acme/cli">CLI reference</a><a href="/acme/networking/">Networking</a><a href="/acme/pricing">Pricing</a><a href="/acme/changelog">Changelog</a></nav>
+<main><h1>Custom domains (CLI 1.x)</h1>
+<p><strong>This guide covers CLI 1.x.</strong></p>
+<p>To connect a custom domain, run <code>acme domains add www.example.com --https-redirect</code>.</p>
+<p>Then create a CNAME record for <code>www</code> that points to <code>lb.acme-cloud.example</code>. When the record resolves, a certificate is issued and HTTP visitors are redirected to HTTPS.</p>
+<p>For an apex domain, create an ALIAS record pointing to the same target.</p></main><footer>Acme Cloud is a fictional platform used as a test fixture by Ant Farm.</footer></body></html>

@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Changelog · Acme Cloud Docs</title><link rel="stylesheet" href="/acme/assets/docs.css"></head>
+<body><header><a class="brand" href="/acme/">Acme Cloud Docs</a></header>
+<nav><a href="/acme/">Home</a><a href="/acme/getting-started">Getting started</a><a href="/acme/deploys">Deploys</a><a href="/acme/cli">CLI reference</a><a href="/acme/networking/">Networking</a><a href="/acme/pricing">Pricing</a><a href="/acme/changelog">Changelog</a></nav>
+<main><h1>Changelog</h1>
+<h2>CLI 2.3</h2><ul>
+<li><code>acme domains add</code> accepts <code>--force-https</code>, which replaces the old <code>--https-redirect</code> flag from CLI 1.x.</li>
+<li>Custom domains: the CNAME record must now target <code>ingress.acme-cloud.example</code>. The old target <code>lb.acme-cloud.example</code> stops resolving on March 1.</li></ul>
+<h2>CLI 2.2</h2><ul><li><code>acme deploy rollback</code> no longer rebuilds.</li></ul>
+<h2>CLI 2.0</h2><ul><li>The docs site moved to a new app. Some guides now load interactively.</li></ul></main><footer>Acme Cloud is a fictional platform used as a test fixture by Ant Farm.</footer></body></html>
