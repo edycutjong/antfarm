@@ -5,7 +5,7 @@ import { upgradeWebSocket, getWebSockets, onShutdown } from '@netlify/server';
 import { timingSafeEqual, randomBytes } from 'node:crypto';
 import { runAnt, MAX_STEPS } from '../../src/ant.mjs';
 import { providerOf } from '../../src/providers.mjs';
-import { store, sql, getSite, ingestSite, saveRace, saveStep, startAnt, saveAnt, finishRace, renameSite, getRace, getGraph, getStepsSince, getPair, listRaces } from '../../src/store-pg.mjs';
+import { store, sql, getSite, ingestSite, saveRace, saveStep, startAnt, saveAnt, finishRace, renameSite, getRace, getGraph, getStepsSince, getPair, listRaces, getRecord } from '../../src/store-pg.mjs';
 import { buildReport } from '../../src/report.mjs';
 import prices from '../../data/prices.json' with { type: 'json' };
 import tiers from '../../data/tiers.json' with { type: 'json' };
@@ -87,7 +87,11 @@ export default async function handler(req, context) {
   const url = new URL(req.url);
   const path = url.pathname;
 
-  if (path === '/ws' && req.headers.get('upgrade') === 'websocket') return wsHandler(req, url);
+  if (path === '/ws') {
+    if ((req.headers.get('upgrade') || '').toLowerCase() === 'websocket') return wsHandler(req, url);
+    // Not an upgrade: say so plainly (clients fall back to polling /api/race/:id/steps).
+    return json({ error: 'WebSocket upgrade required', upgrade: req.headers.get('upgrade'), connection: req.headers.get('connection'), key: !!req.headers.get('sec-websocket-key') }, 426);
+  }
 
   if (path === '/api/health') {
     let db = null;
@@ -122,6 +126,8 @@ export default async function handler(req, context) {
     const other = pair ? await getRace(pair.id) : null;
     const task = tasks[r.race.task_id];
     const report = buildReport(r, other ? [other] : [], { pages: graph.nodes, prices, gold: task?.gold_urls ?? null, task: task ?? null });
+    // Track record: every recorded run of this task on these docs (both versions), not only the two races shown.
+    report.record = await getRecord([r.race.site_id, ...(other ? [other.race.site_id] : [])], r.race.task_id);
     const models = Object.fromEntries(r.ants.map((a) => [a.model, prices.models[a.model] ?? null]));
     const done = r.race.status === 'done';
     return Response.json({ ...r, graph, pair, report, prices: { source: prices.source, fetched: prices.fetched, credits_per_usd: prices.credits_per_usd, models }, served: { from: 'netlify-database', ms: Date.now() - t0, at: new Date().toISOString() } }, {

@@ -177,15 +177,16 @@ export async function getStepsSince(id, after) {
   return { race, ants, steps };
 }
 
-/** The race this one is compared with: its baseline (same task on the parent site) or its fix re-race (a child site). */
+/** The race this one is compared with: its baseline (same task on the parent site) or its fix re-race (a child site).
+ *  Infrastructure probes (mode 'probe', e.g. a one-ant WebSocket check) are never paired or listed. */
 export async function getPair(race) {
   const [site] = await sql`SELECT id, parent_id FROM sites WHERE id = ${race.site_id}`;
   if (site?.parent_id) {
-    const [r] = await sql`SELECT id FROM races WHERE site_id = ${site.parent_id} AND task_id = ${race.task_id} AND status = 'done' ORDER BY started_at DESC LIMIT 1`;
+    const [r] = await sql`SELECT id FROM races WHERE site_id = ${site.parent_id} AND task_id = ${race.task_id} AND status = 'done' AND mode <> 'probe' ORDER BY started_at DESC LIMIT 1`;
     return r ? { role: 'before', id: r.id } : null;
   }
   const [r] = await sql`SELECT r.id FROM races r JOIN sites s ON s.id = r.site_id
-                        WHERE s.parent_id = ${race.site_id} AND r.task_id = ${race.task_id} AND r.status = 'done' ORDER BY r.started_at DESC LIMIT 1`;
+                        WHERE s.parent_id = ${race.site_id} AND r.task_id = ${race.task_id} AND r.status = 'done' AND r.mode <> 'probe' ORDER BY r.started_at DESC LIMIT 1`;
   return r ? { role: 'after', id: r.id } : null;
 }
 
@@ -196,5 +197,17 @@ export async function listRaces(limit = 50) {
                             'steps', a.steps, 'in_tokens', a.in_tokens, 'out_tokens', a.out_tokens, 'est_usd', a.est_usd) ORDER BY a.ant)
                      FROM ants a WHERE a.race_id = r.id) AS ants
              FROM races r JOIN sites s ON s.id = r.site_id
-             WHERE r.status = 'done' ORDER BY r.started_at DESC LIMIT ${limit}`;
+             WHERE r.status = 'done' AND r.mode <> 'probe' ORDER BY r.started_at DESC LIMIT ${limit}`;
+}
+
+/** Every recorded run of a task on the given sites (all modes, probes included): runs, solves and est. spend per
+ *  site and model. Capped or errored runs are counted separately, never as failures of the model. */
+export async function getRecord(siteIds, taskId) {
+  return sql`SELECT s.slug AS site, a.model, count(*)::int AS runs,
+                    count(*) FILTER (WHERE a.outcome = 'solved')::int AS solved,
+                    count(*) FILTER (WHERE a.outcome IN ('capped', 'error'))::int AS stopped,
+                    coalesce(sum(a.est_usd), 0)::float AS est_usd
+             FROM ants a JOIN races r ON r.id = a.race_id JOIN sites s ON s.id = r.site_id
+             WHERE r.site_id = ANY(${siteIds}) AND r.task_id = ${taskId} AND r.status = 'done' AND a.outcome IS NOT NULL
+             GROUP BY s.slug, a.model ORDER BY s.slug, a.model`;
 }

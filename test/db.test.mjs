@@ -181,3 +181,43 @@ test('ingest resolves links through redirects and query strings (batched insert)
   const orphans = await S.sql`SELECT path FROM pages WHERE site_id = ${r.site.id} AND orphan`;
   assert.deepEqual(orphans.map((x) => x.path), ['/old']);
 });
+
+test('replay data: graph (pages, twins, llms.txt), before/after pairing that skips probes, track record, polling since a time', opts, async () => {
+  const base = await S.getSite('acme');
+  const pages = await S.sql`SELECT * FROM pages WHERE site_id = ${base.id} ORDER BY id`;
+  const edges = await S.sql`SELECT * FROM edges WHERE site_id = ${base.id}`;
+  const { buildLlmsTxtCopy } = await import('../src/fixes.mjs');
+  const copy = buildLlmsTxtCopy(base, pages, edges);
+  const fixed = (await S.ingestSite({ slug: 'acme+fix', root_url: base.root_url, parent_id: base.id, crawl: { pages: copy.pages }, llms_txt: true })).site;
+
+  const g = await S.getGraph(fixed.id);
+  assert.ok(g.nodes.some((n) => n.kind === 'llms'));
+  const twin = g.nodes.find((n) => n.kind === 'twin' && n.path.endsWith('/networking/tls.md')); // (the JS-only page has no twin here: no JS render in this crawl)
+  assert.equal(g.nodes.find((n) => n.id === twin.twin_of).path, '/acme/networking/tls');
+  assert.ok(g.edges.length > 0 && g.edges.every(([a, b]) => a !== b));
+
+  const run = async (id, siteId, mode, outcome, usd) => {
+    await S.saveRace({ id, site_id: siteId, task_id: task.id, task: task.prompt, mode });
+    await S.saveStep(id, 'cheap', { n: 1, tool: 'search', arg: 'domain', result_kind: 'ok', in_tokens: 10, out_tokens: 1, ms: 1 });
+    await S.saveAnt(id, { ant: 'cheap', provider: 'openai', model: 'gpt-5-nano', outcome, steps: 1, in_tokens: 10, out_tokens: 1, cached_tokens: 0, est_usd: usd, answer: '', cited_url: '', grade_reason: '' });
+    await S.finishRace(id);
+  };
+  await run('pair-after', fixed.id, 'seed', 'solved', 0.001);
+  await run('pair-probe', fixed.id, 'probe', 'wrong', 0.002); // newer, but a probe: never the pair
+  const before = (await S.getRace('test-race-1')).race;
+  assert.deepEqual(await S.getPair(before), { role: 'after', id: 'pair-after' });
+  assert.deepEqual(await S.getPair((await S.getRace('pair-after')).race), { role: 'before', id: 'test-race-1' });
+  assert.ok(!(await S.listRaces()).some((r) => r.id === 'pair-probe'));
+
+  const rec = await S.getRecord([base.id, fixed.id], task.id);
+  const nano = rec.find((r) => r.site === 'acme+fix' && r.model === 'gpt-5-nano');
+  assert.deepEqual([nano.runs, nano.solved], [2, 1]); // the probe's failed run still counts in the record
+  assert.equal(+nano.est_usd.toFixed(3), 0.003);
+
+  const since = await S.getStepsSince('pair-after', null);
+  assert.equal(since.steps.length, 1);
+  assert.equal(since.race.status, 'done');
+  const later = await S.getStepsSince('pair-after', new Date(Date.now() + 60_000).toISOString());
+  assert.equal(later.steps.length, 0);
+  assert.equal(await S.getStepsSince('nope', null), null);
+});
