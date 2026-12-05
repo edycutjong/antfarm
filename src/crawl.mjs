@@ -90,7 +90,9 @@ export async function crawl({ start, prefix = start, sitemap = null, max = 150, 
 
   const robotsRes = await politeFetch(origin + '/robots.txt').catch(() => null);
   const robotsTxt = robotsRes?.ok ? await robotsRes.text() : '';
-  const allowed = parseRobots(robotsTxt);
+  // RFC 9309: a robots.txt that cannot be reached (network error, 5xx) means "do not crawl"; a 4xx means there are no rules.
+  const robotsUnreachable = !robotsRes || robotsRes.status >= 500;
+  const allowed = robotsUnreachable ? () => false : parseRobots(robotsTxt);
   // llms.txt: fetched once, its links tell us which pages publish a Markdown twin for agents.
   const llmsRes = await politeFetch(origin + '/llms.txt').catch(() => null);
   const llmsText = llmsRes?.ok && /text\/(plain|markdown)/.test(llmsRes.headers.get('content-type') || '') ? await llmsRes.text() : '';
@@ -166,7 +168,7 @@ export async function crawl({ start, prefix = start, sitemap = null, max = 150, 
   for (const p of pages) p.has_md_twin = hasMdTwin(p.url, llmsLinks);
   return {
     start, prefix, pages, skipped, redirects,
-    robots: { found: !!robotsTxt, blockedUrls: blocked },
+    robots: { found: !!robotsTxt, unreachable: robotsUnreachable, blockedUrls: blocked },
     sitemapUrls,
     llmsTxt: !!llmsText,
     llmsLinks: llmsLinks.size,

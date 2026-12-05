@@ -93,10 +93,18 @@ function renderHead() {
   for (const b of v.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.role === role));
 }
 
-function crawlLine(r) {
+function crawlLine(r, graph) {
   const when = r.site_crawled_at ? new Date(r.site_crawled_at).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }) : null;
+  const nodes = graph?.nodes ?? [];
+  if (/^fix copy/.test(r.site_note || '')) {
+    const twins = nodes.filter((n) => n.kind === 'twin').length, pages = nodes.filter((n) => n.kind === 'page').length;
+    return `generated ${when ?? ''} from the crawled pages: ${fmtInt(pages)} pages + ${fmtInt(twins)} Markdown twins + llms.txt (not crawled)`.replace('generated  from', 'generated from');
+  }
+  const pages = nodes.length ? nodes.filter((n) => n.kind === 'page').length : Math.max(0, (r.site_pages || 0));
+  const dead = nodes.filter((n) => n.kind === 'missing').length;
   const note = String(r.site_note || '').replace(/^crawled \d{4}-[\d\-T:.Z]+;?\s*/, '');
-  return [`${fmtInt(r.site_pages)} pages`, when && `crawled ${when}`, r.site_robots === true ? 'robots.txt found and respected' : r.site_robots === false ? 'no robots.txt found' : null, note || null].filter(Boolean).join(' · ');
+  return [`${fmtInt(pages)} pages${dead ? ` (+${dead} dead link${dead > 1 ? 's' : ''})` : ''}`, when && `crawled ${when}`,
+    note || (r.site_robots === true ? 'robots.txt found' : r.site_robots === false ? 'no robots.txt found' : null)].filter(Boolean).join(' · ');
 }
 
 function renderMeta() {
@@ -110,7 +118,7 @@ function renderMeta() {
     item('Steps', fmtInt(tot.steps)),
     item('Tokens', `${fmtInt(tot.in_tokens)} in · ${fmtInt(tot.out_tokens)} out`),
     item('Cost', `${fmtUsd(tot.est_usd)} est. (≈${(tot.est_usd * cpu).toFixed(1)} credits)`),
-    ...(d.race.site_pages ? [item('Crawl', crawlLine(d.race), 'crawl')] : []),
+    ...(d.race.site_pages ? [item('Crawl', crawlLine(d.race, d.graph), 'crawl')] : []),
     item('Data', S.src === 'db' ? 'Netlify Database' : 'snapshot of the database rows (Server waking)', 'src' + (S.src === 'db' ? '' : ' snap')),
   );
 }

@@ -91,7 +91,7 @@
 
   <section class="livebox" id="live" aria-labelledby="live-title">
     <h2 id="live-title">Race it live</h2>
-    <p class="lede">Three ants, a preset task, a stored docs site. The race streams here step by step, then becomes a recording like the others. Live races use real credits from a small, capped demo budget, so they can be closed.</p>
+    <p class="lede">Three ants, a preset task, a docs site this app has already stored. The race streams here step by step, then becomes a recording like the others. Live races spend real credits from a small, capped demo budget, so this can be closed. <a href="#race-title" id="to-replays">Watch the recorded races instead ↑</a></p>
     <div class="live-grid">
       <form id="live-form" class="live-form">
         <fieldset id="live-options"><legend>Pick the docs to race on</legend></fieldset>
@@ -117,9 +117,10 @@
   <section class="datause" id="data-use" aria-labelledby="du-title">
     <h2 id="du-title">Data use</h2>
     <ul>
-      <li><b>What is stored, and shown publicly:</b> the text, titles and links of the pages crawled for a race (the Acme Cloud test site, and docs.netlify.com), every step each ant took with its token counts, and each ant's final answer. All of it is visible on this page and through <a href="/api/replays">/api/replays</a>.</li>
-      <li><b>How pages were crawled:</b> robots.txt respected, a generic user agent (<code>AntFarmBot/0.1</code>), one request per second, 150 pages at most. Pages a site's robots.txt or a bot wall blocks are shown as blocked, never worked around. Only the two sites above are stored.</li>
-      <li><b>Who is not stored:</b> visitors. There are no accounts or cookies. A live race stores only a salted hash of your connection address, used to count live races per day, and nothing else about you.</li>
+      <li><b>Stored:</b> for each crawled page its URL, title, word count, links and extracted text. The ants' search and open tools read that text; this app does not serve it. The Acme Cloud pages are public at <a href="/acme/">/acme/</a>, and docs.netlify.com's at their own addresses. The stored sites are the Acme Cloud test site (plus a generated copy of it with llms.txt and Markdown twins) and docs.netlify.com.</li>
+      <li><b>Shown publicly:</b> page paths, titles and the link graph, every step each ant took with its token counts, and each ant's final answer, on this page and through <a href="/api/replays">/api/replays</a>.</li>
+      <li><b>How pages were crawled:</b> robots.txt is read first and a URL it disallows is never requested; if robots.txt cannot be reached, nothing is crawled. The Crawl line on each replay reports what the crawl recorded about robots.txt. A generic user agent (<code>AntFarmBot/0.1</code>), one page request per second, 150 pages at most. To measure which text needs JavaScript, each page is also loaded once in a headless browser, one page per second. A page that answers with an error, a bot-wall 403 included, is stored with that status and shows as a dead end. Nothing is worked around.</li>
+      <li><b>Visitors:</b> no accounts, no cookies. A live race stores only a keyed hash of your connection address (never the address itself), used to count live races per day, and is deleted after 30 days.</li>
       <li><b>Models:</b> every call goes through Netlify AI Gateway. Cost on this page is estimated (provider-reported tokens × published list price), not billed amounts.</li>
     </ul>
   </section>

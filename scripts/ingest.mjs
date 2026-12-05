@@ -41,7 +41,7 @@ const t0 = Date.now();
 const res = await fetch(new URL('/api/admin/ingest', apiBase), {
   method: 'POST',
   headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-  body: JSON.stringify({ slug, root_url: r.pages[0]?.url ?? start, crawl: { pages: r.pages, robots: r.robots, redirects: r.redirects ?? [] }, llms_txt: r.llmsTxt, note: `crawled ${new Date().toISOString()}` }),
+  body: JSON.stringify({ slug, root_url: r.pages[0]?.url ?? start, crawl: { pages: r.pages, robots: r.robots, redirects: r.redirects ?? [] }, llms_txt: r.llmsTxt, note: `crawled ${new Date().toISOString()}; robots.txt ${r.robots?.unreachable ? 'unreachable (nothing fetched)' : r.robots?.found ? 'found' : 'not found'}, ${r.robots?.blockedUrls ?? 0} URLs skipped by it; ${r.skipped?.length ?? 0} non-HTML skipped; 1 request per second` }),
 });
 console.log(res.status, await res.text(), `${Date.now() - t0} ms`);
 console.log(JSON.stringify(r.pages.map((p) => ({ path: p.path, status: p.status, words_nojs: p.words, words_js: p.words_js ?? null }))));

@@ -2,12 +2,12 @@
 // Runs races (long loops are fine here: 30-minute requests, background work via waitUntil) and pushes every step
 // over WebSocket to whoever watches the race. Every step is also in Netlify Database, so polling/replay never depend on the socket.
 import { upgradeWebSocket, getWebSockets, onShutdown } from '@netlify/server';
-import { timingSafeEqual, randomBytes, createHash } from 'node:crypto';
+import { timingSafeEqual, randomBytes, createHmac } from 'node:crypto';
 import { runAnt, MAX_STEPS } from '../../src/ant.mjs';
 import { providerOf } from '../../src/providers.mjs';
 import { store, sql, getSite, ingestSite, saveRace, saveStep, startAnt, saveAnt, finishRace, renameSite, getRace, getGraph, getStepsSince, getPair, listRaces, getRecord,
   getBudget, setBudget, reserveLive, settleLive, exportRows, importRows } from '../../src/store-pg.mjs';
-import { decide, findOption, LIVE_OPTIONS, liveCaps, worstCaseUsd, usdToCredits } from '../../src/live.mjs';
+import { decide, findOption, LIVE_OPTIONS, liveCaps, capsSumUsd, RESERVE_MARGIN, worstCaseUsd, usdToCredits } from '../../src/live.mjs';
 import { buildReport } from '../../src/report.mjs';
 import prices from '../../data/prices.json' with { type: 'json' };
 import tiers from '../../data/tiers.json' with { type: 'json' };
@@ -32,24 +32,29 @@ function isAdmin(req) {
   return timingSafeEqual(Buffer.from(got), Buffer.from(want));
 }
 
-// The visitor's address is never stored: only a salted hash, used to count live races per connection per UTC day.
+// The visitor's address is never stored: only a keyed hash (HMAC), used to count live races per connection per UTC day.
+// Only the address Netlify itself sets is trusted (x-forwarded-for is client-controlled); without it every visitor shares one bucket.
+// The key is derived from a server secret; with no secret the key is random per instance, so hashes cannot be looked up later.
+const instanceKey = randomBytes(16);
+const visitorKey = process.env.ANTFARM_ADMIN_TOKEN ? createHmac('sha256', 'antfarm-visitor-v1').update(process.env.ANTFARM_ADMIN_TOKEN).digest() : instanceKey;
 function visitorHash(req) {
-  const ip = req.headers.get('x-nf-client-connection-ip') || (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'unknown';
-  return createHash('sha256').update(`${process.env.ANTFARM_ADMIN_TOKEN || 'antfarm'}|${ip}`).digest('hex').slice(0, 24);
+  const ip = req.headers.get('x-nf-client-connection-ip') || 'unknown';
+  return createHmac('sha256', visitorKey).update(ip).digest('hex').slice(0, 24);
 }
 
 async function budgetView(req) {
   const { budget, usedToday, ipUsedToday } = await getBudget(visitorHash(req));
   const reserve = worstCaseUsd();
   const verdict = decide({ budget, usedToday, ipUsedToday, reserve });
-  const have = new Set((await sql`SELECT slug FROM sites WHERE slug = ANY(${LIVE_OPTIONS.map((o) => o.site)})`).map((r) => r.slug));
+  const have = new Map((await sql`SELECT slug, page_count, crawled_at FROM sites WHERE slug = ANY(${LIVE_OPTIONS.map((o) => o.site)})`).map((r) => [r.slug, r]));
   return {
     open: verdict.ok, reason: verdict.reason, message: verdict.message,
     live_enabled: budget.live_enabled, per_ip_daily: budget.per_ip_daily, global_daily: budget.global_daily,
     est_usd_cap: budget.est_usd_cap, est_usd_spent: budget.est_usd_spent,
     est_credits_cap: +usdToCredits(budget.est_usd_cap).toFixed(2), est_credits_spent: +usdToCredits(budget.est_usd_spent).toFixed(2),
     used_today: usedToday, ip_used_today: ipUsedToday, worst_case_usd: +reserve.toFixed(4), ant_caps_usd: liveCaps(),
-    resets: '00:00 UTC', options: LIVE_OPTIONS.filter((o) => have.has(o.site)).map(({ id, label, site, task }) => ({ id, label, site, task })),
+    reserve_margin: RESERVE_MARGIN, caps_sum_usd: +capsSumUsd().toFixed(4),
+    resets: '00:00 UTC', options: LIVE_OPTIONS.filter((o) => have.has(o.site)).map(({ id, label, site, task }) => ({ id, label: label.replace('{pages}', have.get(o.site)?.page_count ?? '?').replace('{date}', have.get(o.site)?.crawled_at ? new Date(have.get(o.site).crawled_at).toISOString().slice(0, 10) : '?'), site, task })),
   };
 }
 
@@ -60,10 +65,13 @@ function broadcast(raceId, msg) {
   for (const s of set) { try { s.send(data); } catch { /* closed */ } }
 }
 
+const MAX_SOCKETS = 200, MAX_PER_RACE = 50;
 function wsHandler(req, url) {
-  const { socket, response } = upgradeWebSocket(req);
-  const t5 = Number(url.searchParams.get('t5') || 0);
+  const t5 = Math.min(Number(url.searchParams.get('t5') || 0) || 0, 20); // Day-0 hold test, now capped at 20 s
   const race = url.searchParams.get('race');
+  if (race && !/^[\w-]{1,64}$/.test(race)) return json({ error: 'bad race id' }, 400);
+  if ([...getWebSockets()].length >= MAX_SOCKETS || (race && (watchers.get(race)?.size ?? 0) >= MAX_PER_RACE)) return json({ error: 'too many open sockets; poll /api/race/:id/steps instead' }, 503);
+  const { socket, response } = upgradeWebSocket(req);
   if (t5) {
     // Day-0 T5: hold a loop for t5 seconds and push a tick every 5 s.
     const t0 = Date.now();
@@ -77,7 +85,7 @@ function wsHandler(req, url) {
     socket.addEventListener('close', () => clearInterval(timer));
   } else if (race) {
     (watchers.get(race) ?? watchers.set(race, new Set()).get(race)).add(socket);
-    socket.addEventListener('close', () => watchers.get(race)?.delete(socket));
+    socket.addEventListener('close', () => { const set = watchers.get(race); set?.delete(socket); if (set && !set.size) watchers.delete(race); });
     socket.send(JSON.stringify({ type: 'hello', race }));
   } else {
     socket.close(1008, 'pass ?race=<id>');
@@ -128,6 +136,7 @@ export default async function handler(req, context) {
     return json({
       ok: true, build: buildInfo.builtAt, startedAt, uptimeS: Math.round((Date.now() - startedAt) / 1000), node: process.version,
       gatewayEnv: { openai: !!process.env.OPENAI_BASE_URL, anthropic: !!process.env.ANTHROPIC_BASE_URL, gemini: !!process.env.GOOGLE_GEMINI_BASE_URL, netlify: !!process.env.NETLIFY_AI_GATEWAY_URL },
+      visitorHeader: !!req.headers.get('x-nf-client-connection-ip'),
       db, dbSource: process.env.NETLIFY_DB_URL ? 'netlify' : process.env.ANTFARM_PREVIEW_DB_URL ? 'preview-branch' : 'none',
     });
   }
@@ -167,7 +176,7 @@ export default async function handler(req, context) {
   }
 
   if (path === '/api/replays' && req.method === 'GET') {
-    return Response.json({ races: await listRaces() }, { headers: { 'cache-control': 'public, max-age=0, must-revalidate', 'netlify-cdn-cache-control': 'public, s-maxage=60, stale-while-revalidate=600' } });
+    return Response.json({ races: (await listRaces()).map(({ note, ...r }) => (r.mode === 'live' ? { ...r, note } : r)) }, { headers: { 'cache-control': 'public, max-age=0, must-revalidate', 'netlify-cdn-cache-control': 'public, s-maxage=60, stale-while-revalidate=600' } });
   }
 
   // The demo-budget meter: open/closed with the reason, the caps, and what has been spent (estimated).
@@ -179,7 +188,9 @@ export default async function handler(req, context) {
   // worst case reserved atomically in the database; a closed gate answers with the plain reason and spends nothing.
   if (path === '/api/live/race' && req.method === 'POST') {
     const origin = req.headers.get('origin');
-    if (origin && new URL(origin).host !== url.host) return json({ error: 'cross-origin request refused' }, 403);
+    let originHost = null;
+    try { originHost = origin ? new URL(origin).host : null; } catch { originHost = 'invalid'; }
+    if (origin && originHost !== url.host) return json({ error: 'cross-origin request refused' }, 403);
     const body = await req.json().catch(() => ({}));
     const opt = findOption(body.option);
     const site = opt ? await getSite(opt.site) : null;

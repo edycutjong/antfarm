@@ -29,3 +29,36 @@ test('llms.txt links tell which pages have a Markdown twin', () => {
   assert.equal(hasMdTwin('https://e.example/docs/z', L), false);
   assert.equal(hasMdTwin('https://e.example/docs/a', new Set()), false);
 });
+
+import { createServer } from 'node:http';
+import { crawl } from '../src/crawl.mjs';
+async function withSite(robots, fn) {
+  const hits = [];
+  const srv = createServer((req, res) => {
+    hits.push(req.url);
+    if (req.url === '/robots.txt') { res.writeHead(robots.status, { 'content-type': 'text/plain' }); return res.end(robots.body ?? ''); }
+    if (req.url === '/llms.txt') { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'content-type': 'text/html' }); res.end('<body><main>hello docs page</main></body>');
+  }).listen(0);
+  await new Promise((r) => srv.once('listening', r));
+  try { return await fn(`http://localhost:${srv.address().port}`, hits); } finally { srv.close(); }
+}
+test('robots.txt that cannot be reached (5xx) means do not crawl; a 404 means no rules; a Disallow is counted and never fetched', async () => {
+  await withSite({ status: 503 }, async (o, hits) => {
+    const r = await crawl({ start: `${o}/docs/`, prefix: `${o}/`, max: 5, rps: 200 });
+    assert.equal(r.pages.length, 0);
+    assert.deepEqual([r.robots.unreachable, r.robots.blockedUrls], [true, 1]);
+    assert.ok(!hits.includes('/docs/'));
+  });
+  await withSite({ status: 404 }, async (o) => {
+    const r = await crawl({ start: `${o}/docs/`, prefix: `${o}/`, max: 5, rps: 200 });
+    assert.equal(r.pages.length, 1);
+    assert.deepEqual([r.robots.found, r.robots.unreachable], [false, false]);
+  });
+  await withSite({ status: 200, body: 'User-agent: *\nDisallow: /docs/\n' }, async (o, hits) => {
+    const r = await crawl({ start: `${o}/docs/`, prefix: `${o}/`, max: 5, rps: 200 });
+    assert.equal(r.pages.length, 0);
+    assert.equal(r.robots.blockedUrls, 1);
+    assert.ok(!hits.includes('/docs/'));
+  });
+});

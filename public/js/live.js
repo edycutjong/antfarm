@@ -24,7 +24,8 @@ export function initLive({ el }) {
     const pill = $('pill'), fieldset = $('live-options');
     if (!B) {
       go.disabled = true; go.textContent = 'Live racing unavailable';
-      state.textContent = 'Could not reach the server to read the demo budget. The replays on this page are recordings of real races and do not need it.';
+      state.textContent = 'Could not reach the server to read the demo budget. The races above are recordings of real races and do not need it.';
+      fieldset.disabled = true;
       $('meter-facts').replaceChildren(); $('meter-fill').style.width = '0%'; $('meter-note').textContent = '';
       pill.hidden = true;
       return;
@@ -34,24 +35,26 @@ export function initLive({ el }) {
     $('meter-bar').setAttribute('aria-label', `Demo budget: ${usd(B.est_usd_spent)} of ${usd(B.est_usd_cap)} estimated spend used`);
     const fact = (k, v) => el('div', {}, el('dt', {}, k), el('dd', {}, v));
     $('meter-facts').replaceChildren(
-      fact('Spent (estimated)', `${usd(B.est_usd_spent)} of ${usd(B.est_usd_cap)} · ≈${B.est_credits_spent} of ${B.est_credits_cap} credits`),
-      fact('Live races today', `${B.used_today} of ${B.global_daily} (all visitors)`),
-      fact('From your connection', `${B.ip_used_today} of ${B.per_ip_daily} today`),
-      fact('One race costs at most', `${usd(B.worst_case_usd)} (the three per-ant caps: ${Object.values(B.ant_caps_usd).map(usd).join(' + ')})`),
+      fact('Spent so far, all time (estimated)', `${usd(B.est_usd_spent)} of ${usd(B.est_usd_cap)} · ≈${B.est_credits_spent} of ${B.est_credits_cap} credits`),
+      fact('Live races today (resets 00:00 UTC)', `${B.used_today} of ${B.global_daily} (all visitors)`),
+      fact('From your connection today', `${B.ip_used_today} of ${B.per_ip_daily}`),
+      fact('Reserved per race', `up to ${usd(B.worst_case_usd)}: the three per-ant caps (${Object.values(B.ant_caps_usd).map(usd).join(' + ')}) plus ${Math.round((B.reserve_margin - 1) * 100)} % for the step an ant may finish past its cap`),
     );
-    $('meter-note').textContent = `Counts reset at ${B.resets}. The budget reserves the worst case up front and keeps the recorded estimate afterwards. Cost is estimated from provider-reported tokens × list price.`;
+    $('meter-note').textContent = 'The reservation is held while a race runs and replaced by the recorded estimate afterwards. Cost is estimated from provider-reported tokens × list price.';
     fieldset.querySelectorAll('.opt').forEach((n) => n.remove());
     B.options.forEach((o, i) => {
       const id = 'opt-' + o.id;
       fieldset.append(el('label', { class: 'opt', for: id }, el('input', { type: 'radio', name: 'option', id, value: o.id, ...(i === 0 ? { checked: '' } : {}) }), el('span', {}, o.label)));
     });
+    fieldset.disabled = !B.open;
     go.disabled = !B.open || !B.options.length;
     go.textContent = B.open ? 'Start a live race' : 'Live racing is closed';
-    state.textContent = B.message;
+    state.textContent = B.open && !B.options.length ? 'No stored docs sites to race on yet.' : B.message;
     state.className = 'live-state ' + (B.open ? 'open' : 'closed');
     pill.hidden = false;
     pill.className = 'pill ' + (B.open ? 'open' : 'closed');
-    $('pill-text').textContent = B.open ? `Live races open · ${usd(B.est_usd_spent)} of ${usd(B.est_usd_cap)} spent` : 'Live races closed · replays below';
+    $('pill-text').textContent = B.open ? `Live races open · ${usd(B.est_usd_spent)} of ${usd(B.est_usd_cap)} spent` : 'Live races closed · watch the recordings';
+    pill.setAttribute('href', B.open ? '#live' : '#race-title');
   }
 
   form.addEventListener('submit', async (e) => {

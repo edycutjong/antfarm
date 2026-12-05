@@ -262,6 +262,7 @@ export async function reserveLive({ ipHash, site_slug, task_id, reserve, decide 
     await client.query('BEGIN');
     const { rows: [b] } = await client.query('SELECT live_enabled, per_ip_daily, global_daily, est_usd_cap::float AS est_usd_cap, est_usd_spent::float AS est_usd_spent, note FROM budget WHERE id = 1 FOR UPDATE');
     const { rows: [c] } = await client.query('SELECT count(*)::int AS used, count(*) FILTER (WHERE ip_hash = $1)::int AS ip_used FROM live_log WHERE day = $2::date', [ipHash, utcDay()]);
+    await client.query("DELETE FROM live_log WHERE day < ((now() AT TIME ZONE 'utc')::date - 30)"); // the log is kept 30 days
     const verdict = decide({ budget: b, usedToday: c.used, ipUsedToday: c.ip_used, reserve });
     if (!verdict.ok) { await client.query('ROLLBACK'); return { ...verdict, budget: b, usedToday: c.used, ipUsedToday: c.ip_used }; }
     await client.query('UPDATE budget SET est_usd_spent = est_usd_spent + $1 WHERE id = 1', [reserve]);
@@ -300,8 +301,9 @@ const COPY = {
 export const COPY_TABLES = Object.keys(COPY);
 
 export async function exportRows(table, { slugs, modes, offset = 0, limit = 500 }) {
-  const t = COPY[table];
+  const t = Object.hasOwn(COPY, table) ? COPY[table] : null;
   if (!t) throw Object.assign(new Error('unknown table'), { status: 400 });
+  if (![offset, limit].every((n) => Number.isInteger(Number(n)) && Number(n) >= 0)) throw Object.assign(new Error('offset and limit must be integers ≥ 0'), { status: 400 });
   const params = table === 'sites' || table === 'pages' || table === 'edges' || table === 'fixes' ? [slugs] : [slugs, modes];
   const q = `SELECT ${t.cols ?? '*'} FROM ${table} WHERE ${t.where} ORDER BY ${t.pk} LIMIT ${Number(limit)} OFFSET ${Number(offset)}`;
   const { rows } = await pool().query(q, params);
@@ -310,7 +312,7 @@ export async function exportRows(table, { slugs, modes, offset = 0, limit = 500 
 
 /** Insert rows verbatim (ids kept). The first chunk of a table requires the table to be empty; a retried chunk is harmless. */
 export async function importRows(table, rows, { first = false, done = false } = {}) {
-  const t = COPY[table];
+  const t = Object.hasOwn(COPY, table) ? COPY[table] : null;
   if (!t) throw Object.assign(new Error('unknown table'), { status: 400 });
   if (first) {
     const { rows: [{ n }] } = await pool().query(`SELECT count(*)::int AS n FROM ${table}`);

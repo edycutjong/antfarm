@@ -1,7 +1,7 @@
 // The live-race gate is a pure rule over database rows: every refusal says why, in plain words, and spends nothing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decide, worstCaseUsd, liveCaps, findOption, LIVE_OPTIONS } from '../src/live.mjs';
+import { decide, worstCaseUsd, capsSumUsd, RESERVE_MARGIN, liveCaps, findOption, LIVE_OPTIONS } from '../src/live.mjs';
 
 const open = { live_enabled: true, per_ip_daily: 1, global_daily: 5, est_usd_cap: 0.2, est_usd_spent: 0, note: null };
 const R = worstCaseUsd();
@@ -9,7 +9,7 @@ const R = worstCaseUsd();
 test('kill switch off: closed, with the stored note when there is one', () => {
   const d = decide({ budget: { ...open, live_enabled: false }, usedToday: 0, ipUsedToday: 0, reserve: R });
   assert.deepEqual([d.ok, d.reason], [false, 'closed']);
-  assert.match(d.message, /closed right now/);
+  assert.match(d.message, /closed for now/);
   assert.equal(decide({ budget: { ...open, live_enabled: false, note: 'Opens Tue.' }, usedToday: 0, ipUsedToday: 0, reserve: R }).message, 'Opens Tue.');
 });
 
@@ -28,9 +28,10 @@ test('per-connection daily cap, global daily cap and the demo budget each refuse
   assert.equal(decide({ budget: { ...open, est_usd_spent: 0.2 - R }, usedToday: 0, ipUsedToday: 0, reserve: R }).ok, true);
 });
 
-test('worst case = the sum of the per-ant live caps, and the live caps never exceed the measured-race caps', async () => {
+test('the reserve = the sum of the per-ant live caps + 15 % for the step an ant may finish past its cap, and live caps never exceed the measured-race caps', async () => {
   const tiers = (await import('../data/tiers.json', { with: { type: 'json' } })).default;
-  assert.ok(Math.abs(R - Object.values(liveCaps()).reduce((s, x) => s + x, 0)) < 1e-12);
+  assert.ok(Math.abs(capsSumUsd() - Object.values(liveCaps()).reduce((s, x) => s + x, 0)) < 1e-12);
+  assert.ok(Math.abs(R - capsSumUsd() * RESERVE_MARGIN) < 1e-12 && RESERVE_MARGIN === 1.15);
   for (const a of tiers.ants) assert.ok(a.live_usd_cap <= a.usd_cap, a.ant);
 });
 
