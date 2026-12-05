@@ -5,7 +5,9 @@ import { upgradeWebSocket, getWebSockets, onShutdown } from '@netlify/server';
 import { timingSafeEqual, randomBytes } from 'node:crypto';
 import { runAnt, MAX_STEPS } from '../../src/ant.mjs';
 import { providerOf } from '../../src/providers.mjs';
-import { store, sql, getSite, ingestSite, saveRace, saveStep, startAnt, saveAnt, finishRace, renameSite, getRace } from '../../src/store-pg.mjs';
+import { store, sql, getSite, ingestSite, saveRace, saveStep, startAnt, saveAnt, finishRace, renameSite, getRace, getGraph, getStepsSince, getPair, listRaces } from '../../src/store-pg.mjs';
+import { buildReport } from '../../src/report.mjs';
+import prices from '../../data/prices.json' with { type: 'json' };
 import tiers from '../../data/tiers.json' with { type: 'json' };
 import { buildLlmsTxtCopy } from '../../src/fixes.mjs';
 import { estimateCredits } from '../../src/cost.mjs';
@@ -101,6 +103,36 @@ export default async function handler(req, context) {
   if (m && req.method === 'GET') {
     const r = await getRace(m[1]);
     return r ? json(r) : json({ error: 'not found' }, 404);
+  }
+
+  // Polling path (no socket, or a socket on another Server instance): steps persisted since ?after=<ISO time>.
+  const ms = path.match(/^\/api\/race\/([\w-]+)\/steps$/);
+  if (ms && req.method === 'GET') {
+    const r = await getStepsSince(ms[1], url.searchParams.get('after'));
+    return r ? json(r) : json({ error: 'not found' }, 404);
+  }
+
+  // A replay = the stored race + the graph it ran on + the AX report (computed from rows, with its before/after pair).
+  const mr = path.match(/^\/api\/replay\/([\w-]+)$/);
+  if (mr && req.method === 'GET') {
+    const t0 = Date.now();
+    const r = await getRace(mr[1]);
+    if (!r) return json({ error: 'not found' }, 404);
+    const [graph, pair] = await Promise.all([getGraph(r.race.site_id), getPair(r.race)]);
+    const other = pair ? await getRace(pair.id) : null;
+    const task = tasks[r.race.task_id];
+    const report = buildReport(r, other ? [other] : [], { pages: graph.nodes, prices, gold: task?.gold_urls ?? null, task: task ?? null });
+    const models = Object.fromEntries(r.ants.map((a) => [a.model, prices.models[a.model] ?? null]));
+    const done = r.race.status === 'done';
+    return Response.json({ ...r, graph, pair, report, prices: { source: prices.source, fetched: prices.fetched, credits_per_usd: prices.credits_per_usd, models }, served: { from: 'netlify-database', ms: Date.now() - t0, at: new Date().toISOString() } }, {
+      headers: done
+        ? { 'cache-control': 'public, max-age=0, must-revalidate', 'netlify-cdn-cache-control': 'public, s-maxage=300, stale-while-revalidate=86400' }
+        : { 'cache-control': 'no-store' },
+    });
+  }
+
+  if (path === '/api/replays' && req.method === 'GET') {
+    return Response.json({ races: await listRaces() }, { headers: { 'cache-control': 'public, max-age=0, must-revalidate', 'netlify-cdn-cache-control': 'public, s-maxage=60, stale-while-revalidate=600' } });
   }
 
   // ---- admin (token-gated; used by the Day-0 tests and seeding) ----

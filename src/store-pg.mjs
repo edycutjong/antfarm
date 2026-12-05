@@ -147,3 +147,54 @@ export async function getRace(id) {
 export async function finishRace(id, status = 'done') {
   await sql`UPDATE races SET status = ${status}, finished_at = now() WHERE id = ${id}`;
 }
+
+/** The docs graph a race ran on: pages as nodes, distinct internal links as edges. Fix copies add Markdown twins
+ *  (kind 'twin', attached to the page they mirror) and llms.txt (kind 'llms'); neither is linked from any page. */
+export async function getGraph(siteId) {
+  const nodes = await sql`SELECT id, path, title, status, words_nojs, words_js, orphan, has_md_twin FROM pages WHERE site_id = ${siteId} ORDER BY id`;
+  const edges = await sql`SELECT DISTINCT src_id, dst_id FROM edges WHERE site_id = ${siteId} AND dst_id IS NOT NULL AND dst_id <> src_id`;
+  const byPath = new Map(nodes.map((n) => [n.path.replace(/\/$/, ''), n]));
+  for (const n of nodes) {
+    if (/\/llms\.txt$/.test(n.path)) n.kind = 'llms';
+    else if (/\.md$/.test(n.path)) {
+      n.kind = 'twin';
+      const of = byPath.get(n.path.replace(/\/index\.md$/, '').replace(/\.md$/, ''));
+      n.twin_of = of ? of.id : null;
+    } else n.kind = n.status === 200 ? 'page' : 'missing';
+  }
+  return { nodes, edges: edges.map((e) => [e.src_id, e.dst_id]) };
+}
+
+/** Steps persisted after `after` (ISO time), plus the race status and ant rows: the polling path when no socket. */
+export async function getStepsSince(id, after) {
+  const [race] = await sql`SELECT id, status, finished_at FROM races WHERE id = ${id}`;
+  if (!race) return null;
+  const since = after ? new Date(after) : new Date(0);
+  const steps = await sql`SELECT s.ant, s.n, s.tool, s.arg, s.result_kind, s.note, s.in_tokens, s.out_tokens, s.ms, s.at, p.path
+                          FROM steps s LEFT JOIN pages p ON p.id = s.page_id
+                          WHERE s.race_id = ${id} AND s.at >= ${since} ORDER BY s.at, s.ant, s.n`;
+  const ants = await sql`SELECT * FROM ants WHERE race_id = ${id} ORDER BY ant`;
+  return { race, ants, steps };
+}
+
+/** The race this one is compared with: its baseline (same task on the parent site) or its fix re-race (a child site). */
+export async function getPair(race) {
+  const [site] = await sql`SELECT id, parent_id FROM sites WHERE id = ${race.site_id}`;
+  if (site?.parent_id) {
+    const [r] = await sql`SELECT id FROM races WHERE site_id = ${site.parent_id} AND task_id = ${race.task_id} AND status = 'done' ORDER BY started_at DESC LIMIT 1`;
+    return r ? { role: 'before', id: r.id } : null;
+  }
+  const [r] = await sql`SELECT r.id FROM races r JOIN sites s ON s.id = r.site_id
+                        WHERE s.parent_id = ${race.site_id} AND r.task_id = ${race.task_id} AND r.status = 'done' ORDER BY r.started_at DESC LIMIT 1`;
+  return r ? { role: 'after', id: r.id } : null;
+}
+
+/** Summaries of finished races (newest first): what the replay picker lists. */
+export async function listRaces(limit = 50) {
+  return sql`SELECT r.id, r.task_id, r.mode, r.status, r.started_at, r.finished_at, r.note, s.slug AS site_slug, s.page_count,
+                    (SELECT json_agg(json_build_object('ant', a.ant, 'model', a.model, 'provider', a.provider, 'outcome', a.outcome,
+                            'steps', a.steps, 'in_tokens', a.in_tokens, 'out_tokens', a.out_tokens, 'est_usd', a.est_usd) ORDER BY a.ant)
+                     FROM ants a WHERE a.race_id = r.id) AS ants
+             FROM races r JOIN sites s ON s.id = r.site_id
+             WHERE r.status = 'done' ORDER BY r.started_at DESC LIMIT ${limit}`;
+}
