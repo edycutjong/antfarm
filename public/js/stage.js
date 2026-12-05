@@ -53,11 +53,12 @@ export class Stage {
     const pts = [...this.nodes, this.pos.slots?.llms].filter(Boolean);
     const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
     const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
-    const pad = 46;
-    const s = Math.min((this.w - pad * 2) / Math.max(1, maxX - minX), (this.h - pad * 2) / Math.max(1, maxY - minY), 3.2);
+    // room above for dead-end tags, below for answer flags (up to three stacked) and the legend
+    const padX = 56, top = 44, bottom = 84;
+    const s = Math.min((this.w - padX * 2) / Math.max(1, maxX - minX), (this.h - top - bottom) / Math.max(1, maxY - minY), 3.2);
     this.s = s;
     this.ox = (this.w - (maxX - minX) * s) / 2 - minX * s;
-    this.oy = (this.h - (maxY - minY) * s) / 2 - minY * s;
+    this.oy = top + (this.h - top - bottom - (maxY - minY) * s) / 2 - minY * s;
   }
   X(x) { return this.ox + x * this.s; }
   Y(y) { return this.oy + y * this.s; }
@@ -192,7 +193,8 @@ export class Stage {
       const p = this.at(e.cited) ?? this.antAt(e.ant, vt).cur;
       const k = e.cited ?? 'ant:' + e.ant; const n = flags.get(k) ?? 0; flags.set(k, n + 1);
       const ok = out.outcome === 'solved';
-      this.tag(g, p.x, p.y + 20 + n * 19, `${ok ? '✓' : '✕'} ${out.label}`, ok ? GREEN : COLORS[e.ant], '#0d0b08', [e.ant], true);
+      // flags hang to the right of the cited page so they never cover a dead-end tag (those sit above)
+      this.tag(g, p.x + 12, p.y + 4 + n * 19, `${ok ? '✓' : '✕'} ${out.label}`, ok ? GREEN : COLORS[e.ant], '#0d0b08', [e.ant], true, 'left');
     }
     if (this.hover) { const p = this.at(this.hover.id); g.strokeStyle = SAND; g.beginPath(); g.arc(p.x, p.y, this.hover.r + 4, 0, Math.PI * 2); g.stroke(); }
   }
@@ -206,10 +208,10 @@ export class Stage {
     g.restore();
   }
 
-  tag(g, x, y, text, bg, fg, dots = [], outline = false) {
+  tag(g, x, y, text, bg, fg, dots = [], outline = false, align = 'center') {
     g.font = '600 10.5px ui-sans-serif, system-ui, sans-serif';
     const w = g.measureText(text).width + 12 + dots.length * 8, h = 17;
-    let left = Math.max(4, Math.min(this.w - w - 4, x - w / 2));
+    let left = Math.max(4, Math.min(this.w - w - 4, align === 'left' ? x : x - w / 2));
     const top = Math.max(4, Math.min(this.h - h - 4, y - h / 2));
     g.beginPath(); g.roundRect(left, top, w, h, 4);
     if (outline) { g.fillStyle = 'rgba(13,11,8,.92)'; g.fill(); g.strokeStyle = bg; g.stroke(); g.fillStyle = bg; }

@@ -112,7 +112,7 @@ export function layoutGraph(graph, { rootPath = '/', prev = null, seed = 11 } = 
     else if (n.kind === 'twin') {
       const of = pos.get(n.twin_of) ?? rp;
       const k = twinCount.get(n.twin_of) ?? 0; twinCount.set(n.twin_of, k + 1);
-      const a = -Math.PI / 4 + k * 0.7;
+      const a = Math.PI / 4 + k * 0.7; // below-right of the page: dead-end tags sit above it
       pos.set(n.id, { x: of.x + Math.cos(a) * 15, y: of.y + Math.sin(a) * 15 });
     } else if (!pos.has(n.id)) pos.set(n.id, { x: rp.x + (rand() - 0.5) * 40, y: rp.y + (rand() - 0.5) * 40 });
   }
