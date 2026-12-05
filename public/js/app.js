@@ -1,6 +1,7 @@
 // Ant Farm page: first paint is a recorded race already replaying (no form, no wait). Replay data comes from
 // Netlify Database through the Server (/api/replay/:id); if the Server is still waking, a snapshot exported from the
 // same rows paints first and the label says so until the database answers.
+import { initLive } from './live.js';
 import { layoutGraph, keyOf } from './layout.js';
 import { Timeline, DEAD, TIERS, pathKey } from './timeline.js';
 import { Stage, COLORS } from './stage.js';
@@ -92,6 +93,12 @@ function renderHead() {
   for (const b of v.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.role === role));
 }
 
+function crawlLine(r) {
+  const when = r.site_crawled_at ? new Date(r.site_crawled_at).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }) : null;
+  const note = String(r.site_note || '').replace(/^crawled \d{4}-[\d\-T:.Z]+;?\s*/, '');
+  return [`${fmtInt(r.site_pages)} pages`, when && `crawled ${when}`, r.site_robots === true ? 'robots.txt found and respected' : r.site_robots === false ? 'no robots.txt found' : null, note || null].filter(Boolean).join(' · ');
+}
+
 function renderMeta() {
   const d = S.replay;
   const tot = d.report?.races?.[0]?.totals ?? { steps: d.steps.length, in_tokens: 0, out_tokens: 0, est_usd: 0 };
@@ -103,6 +110,7 @@ function renderMeta() {
     item('Steps', fmtInt(tot.steps)),
     item('Tokens', `${fmtInt(tot.in_tokens)} in · ${fmtInt(tot.out_tokens)} out`),
     item('Cost', `${fmtUsd(tot.est_usd)} est. (≈${(tot.est_usd * cpu).toFixed(1)} credits)`),
+    ...(d.race.site_pages ? [item('Crawl', crawlLine(d.race), 'crawl')] : []),
     item('Data', S.src === 'db' ? 'Netlify Database' : 'snapshot of the database rows (Server waking)', 'src' + (S.src === 'db' ? '' : ' snap')),
   );
 }
@@ -338,6 +346,7 @@ async function startLive(id) {
 }
 
 // ---------- boot ----------
+initLive({ el, fmtUsd });
 (async () => {
   requestAnimationFrame(frame);
   try { S.featured = await fetchJson('/data/featured.json'); } catch { S.featured = null; }

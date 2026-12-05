@@ -221,3 +221,63 @@ test('replay data: graph (pages, twins, llms.txt), before/after pairing that ski
   assert.equal(later.steps.length, 0);
   assert.equal(await S.getStepsSince('nope', null), null);
 });
+
+test('live budget: closed by default, kill switch + caps in the database, atomic reservation, settle to the estimate, live races never pair', opts, async () => {
+  const { decide } = await import('../src/live.mjs');
+  // 0001 only: ensureLive() creates what migration 0002 creates (same DDL), then 0002 itself is a harmless no-op.
+  await S.ensureLive();
+  await S.pool().query(readFileSync(join(here, '..', 'netlify', 'database', 'migrations', '0002_live.sql'), 'utf8'));
+  const gate = (ip) => S.reserveLive({ ipHash: ip, site_slug: 'acme', task_id: task.id, reserve: 0.05, decide });
+
+  let b = await S.getBudget('a');
+  assert.equal(b.budget.live_enabled, false);                       // closed until someone flips it
+  assert.equal((await gate('a')).reason, 'closed');
+  assert.equal((await S.getBudget('a')).budget.est_usd_spent, 0);   // a refusal spends nothing
+
+  await S.setBudget({ live_enabled: true, per_ip_daily: 1, global_daily: 3, est_usd_cap: 0.12 });
+  const first = await gate('a');
+  assert.equal(first.ok, true);
+  assert.equal((await gate('a')).reason, 'per_ip');                  // one per connection per day
+  assert.equal((await S.getBudget('a')).budget.est_usd_spent, 0.05); // reserved the worst case
+  assert.equal((await S.getBudget('a')).ipUsedToday, 1);
+  assert.equal((await S.getBudget('b')).ipUsedToday, 0);
+
+  // two simultaneous visitors, room for one more reservation only (0.05 + 0.05 + 0.05 > 0.12): exactly one gets it
+  const both = await Promise.all([gate('c'), gate('d')]);
+  assert.equal(both.filter((x) => x.ok).length, 1);
+  assert.equal(both.find((x) => !x.ok).reason, 'budget');
+
+  // settle replaces the reservation with the recorded estimate
+  await S.settleLive(first.logId, 'live-race-1', 0.012, 0.05);
+  const after = await S.getBudget('a');
+  assert.ok(Math.abs(after.budget.est_usd_spent - (0.05 + 0.012)) < 1e-9);
+  const [row] = await S.sql`SELECT race_id, est_usd::float AS est_usd FROM live_log WHERE id = ${first.logId}`;
+  assert.deepEqual([row.race_id, row.est_usd], ['live-race-1', 0.012]);
+
+  // kill switch off again: closed at once, nothing else touched
+  await S.setBudget({ live_enabled: false, note: 'Paused.' });
+  const closed = await gate('e');
+  assert.deepEqual([closed.reason, closed.message], ['closed', 'Paused.']);
+  await assert.rejects(S.setBudget({ per_ip_daily: -1 }), /per_ip_daily/);
+
+  // a live race is a recording like any other, but it never becomes a replay's before/after partner
+  const f = await S.getSite('acme');
+  await S.saveRace({ id: 'live-race-1', site_id: f.id, task_id: task.id, task: task.prompt, mode: 'live' });
+  await S.finishRace('live-race-1');
+  const pairOf = async (id) => (await S.getPair((await S.getRace(id)).race));
+  assert.equal((await pairOf('pair-after')).id, 'test-race-1');   // not the newer live race on the same site and task
+  assert.equal((await pairOf('live-race-1')).id, 'pair-after');   // a live race is shown against the seeded recording, never against another live race
+  assert.ok((await S.listRaces()).some((r) => r.id === 'live-race-1' && r.mode === 'live'));
+});
+
+test('seeding copy: export pages a table verbatim; import refuses a non-empty table and ignores a retried chunk', opts, async () => {
+  const rows = await S.exportRows('sites', { slugs: ['acme'], modes: ['seed'], offset: 0, limit: 10 });
+  assert.equal(rows.length, 1);
+  const pages = await S.exportRows('pages', { slugs: ['acme'], modes: ['seed'], offset: 0, limit: 5 });
+  assert.equal(pages.length, 5);
+  assert.ok(!('tsv' in pages[0]));                                   // the generated column is never copied
+  await assert.rejects(S.importRows('sites', rows, { first: true }), /not empty/);
+  assert.equal(await S.importRows('sites', rows, { first: false }), 0);   // same ids again: nothing inserted, nothing overwritten
+  assert.equal(await S.importRows('pages', pages, { done: true }), 0);
+  await assert.rejects(S.exportRows('users', { slugs: [], modes: [] }), /unknown table/);
+});

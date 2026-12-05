@@ -18,5 +18,19 @@
       "/acme/networking/tls",
       "/acme/changelog"
     ]
+  },
+  "netlify-secret-env": {
+    "site": "docs.netlify.com",
+    "prompt": "Using the Netlify docs, find out how to create a site environment variable that is flagged as a secret, with the Netlify CLI. Give the exact CLI command name and the flag that marks the variable as a secret.",
+    "gold_facts": [
+      "env:set",
+      "--secret"
+    ],
+    "stale_facts": [],
+    "note": "Graded by string match on the ant's final answer: both gold facts required. Both facts are in plain HTML on the gold pages (checked against the stored crawl of 2026-12-05: --secret appears on exactly two pages, the secrets-controller page and the Get Started with Netlify CLI guide). The task was written after the crawl, before any ant ran it; nothing was tuned to a model. The citation is recorded but does not decide the grade.",
+    "gold_urls": [
+      "/build/environment-variables/secrets-controller",
+      "/api-and-cli-guides/cli-guides/get-started-with-cli"
+    ]
   }
 }

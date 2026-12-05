@@ -137,7 +137,7 @@ export async function renameSite(from, to, note = null) {
 
 /** The whole race as stored: race row, ant rows (model, provider, tokens, outcome) and every step. */
 export async function getRace(id) {
-  const [race] = await sql`SELECT r.*, s.slug AS site_slug, s.root_url FROM races r JOIN sites s ON s.id = r.site_id WHERE r.id = ${id}`;
+  const [race] = await sql`SELECT r.*, s.slug AS site_slug, s.root_url, s.page_count AS site_pages, s.robots_ok AS site_robots, s.crawled_at AS site_crawled_at, s.crawl_note AS site_note, s.llms_txt AS site_llms FROM races r JOIN sites s ON s.id = r.site_id WHERE r.id = ${id}`;
   if (!race) return null;
   const ants = await sql`SELECT * FROM ants WHERE race_id = ${id} ORDER BY ant`;
   const steps = await sql`SELECT s.ant, s.n, s.tool, s.arg, s.result_kind, s.note, s.in_tokens, s.out_tokens, s.ms, s.at, p.path
@@ -182,11 +182,11 @@ export async function getStepsSince(id, after) {
 export async function getPair(race) {
   const [site] = await sql`SELECT id, parent_id FROM sites WHERE id = ${race.site_id}`;
   if (site?.parent_id) {
-    const [r] = await sql`SELECT id FROM races WHERE site_id = ${site.parent_id} AND task_id = ${race.task_id} AND status = 'done' AND mode <> 'probe' ORDER BY started_at DESC LIMIT 1`;
+    const [r] = await sql`SELECT id FROM races WHERE site_id = ${site.parent_id} AND task_id = ${race.task_id} AND status = 'done' AND mode NOT IN ('probe', 'live') ORDER BY started_at DESC LIMIT 1`;
     return r ? { role: 'before', id: r.id } : null;
   }
   const [r] = await sql`SELECT r.id FROM races r JOIN sites s ON s.id = r.site_id
-                        WHERE s.parent_id = ${race.site_id} AND r.task_id = ${race.task_id} AND r.status = 'done' AND r.mode <> 'probe' ORDER BY r.started_at DESC LIMIT 1`;
+                        WHERE s.parent_id = ${race.site_id} AND r.task_id = ${race.task_id} AND r.status = 'done' AND r.mode NOT IN ('probe', 'live') ORDER BY r.started_at DESC LIMIT 1`;
   return r ? { role: 'after', id: r.id } : null;
 }
 
@@ -211,4 +211,119 @@ export async function getRecord(siteIds, taskId) {
              FROM ants a JOIN races r ON r.id = a.race_id JOIN sites s ON s.id = r.site_id
              WHERE r.site_id = ANY(${siteIds}) AND r.task_id = ${taskId} AND r.status = 'done' AND a.outcome IS NOT NULL
              GROUP BY s.slug, a.model ORDER BY s.slug, a.model`;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Live-race budget: the kill switch, the daily caps and the demo-budget meter all live in Netlify Database.
+
+/** Idempotent: the same DDL as migrations/0002_live.sql. Netlify applies the migration on a production deploy; this covers
+ *  the persistent deploy-preview branch, which migrations do not reach on CLI drafts. */
+let liveReady;
+export function ensureLive() {
+  return (liveReady ??= (async () => {
+    const [{ t }] = await sql`SELECT to_regclass('live_log')::text AS t`;
+    const [{ n }] = await sql`SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'budget' AND column_name IN ('note', 'updated_at')`;
+    if (t && n === 2) return;
+    await sql`CREATE TABLE IF NOT EXISTS live_log (id SERIAL PRIMARY KEY, day DATE NOT NULL DEFAULT ((now() AT TIME ZONE 'utc')::date), ip_hash TEXT NOT NULL, site_slug TEXT NOT NULL, task_id TEXT NOT NULL, reserved_usd NUMERIC(12, 8) NOT NULL, race_id TEXT, est_usd NUMERIC(12, 8), at TIMESTAMPTZ NOT NULL DEFAULT now())`;
+    await sql`CREATE INDEX IF NOT EXISTS live_log_day_idx ON live_log (day, ip_hash)`;
+    await sql`ALTER TABLE budget ADD COLUMN IF NOT EXISTS note TEXT`;
+    await sql`ALTER TABLE budget ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT now()`;
+  })().catch((e) => { liveReady = undefined; throw e; }));
+}
+
+const utcDay = () => new Date().toISOString().slice(0, 10);
+
+/** The budget row plus today's live-race counts (all visitors, and this visitor's hash). */
+export async function getBudget(ipHash = null) {
+  await ensureLive();
+  const [budget] = await sql`SELECT live_enabled, per_ip_daily, global_daily, est_usd_cap::float AS est_usd_cap, est_usd_spent::float AS est_usd_spent, note, updated_at FROM budget WHERE id = 1`;
+  const [c] = await sql`SELECT count(*)::int AS used, count(*) FILTER (WHERE ip_hash = ${ipHash ?? ''})::int AS ip_used FROM live_log WHERE day = ${utcDay()}::date`;
+  return { budget, usedToday: c.used, ipUsedToday: c.ip_used };
+}
+
+/** Flip the kill switch / change caps. Only known fields; returns the new row. */
+export async function setBudget(p) {
+  await ensureLive();
+  const num = (v) => (v === undefined || v === null || v === '' ? null : Number(v));
+  const bad = ['per_ip_daily', 'global_daily', 'est_usd_cap'].find((k) => p[k] !== undefined && !(num(p[k]) >= 0));
+  if (bad) throw Object.assign(new Error(`${bad} must be a number ≥ 0`), { status: 400 });
+  await sql`UPDATE budget SET live_enabled = coalesce(${p.live_enabled === undefined ? null : !!p.live_enabled}, live_enabled),
+              per_ip_daily = coalesce(${num(p.per_ip_daily)}, per_ip_daily), global_daily = coalesce(${num(p.global_daily)}, global_daily),
+              est_usd_cap = coalesce(${num(p.est_usd_cap)}, est_usd_cap), note = CASE WHEN ${p.note !== undefined} THEN ${p.note ?? null} ELSE note END, updated_at = now() WHERE id = 1`;
+  return (await getBudget()).budget;
+}
+
+/** Atomically check the gate and reserve the worst case of one race, under a row lock on `budget` so two simultaneous
+ *  requests cannot both take the last slot. `decide` is the pure rule (src/live.mjs). */
+export async function reserveLive({ ipHash, site_slug, task_id, reserve, decide }) {
+  await ensureLive();
+  const client = await pool().connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: [b] } = await client.query('SELECT live_enabled, per_ip_daily, global_daily, est_usd_cap::float AS est_usd_cap, est_usd_spent::float AS est_usd_spent, note FROM budget WHERE id = 1 FOR UPDATE');
+    const { rows: [c] } = await client.query('SELECT count(*)::int AS used, count(*) FILTER (WHERE ip_hash = $1)::int AS ip_used FROM live_log WHERE day = $2::date', [ipHash, utcDay()]);
+    const verdict = decide({ budget: b, usedToday: c.used, ipUsedToday: c.ip_used, reserve });
+    if (!verdict.ok) { await client.query('ROLLBACK'); return { ...verdict, budget: b, usedToday: c.used, ipUsedToday: c.ip_used }; }
+    await client.query('UPDATE budget SET est_usd_spent = est_usd_spent + $1 WHERE id = 1', [reserve]);
+    const { rows: [row] } = await client.query('INSERT INTO live_log (day, ip_hash, site_slug, task_id, reserved_usd) VALUES ($1::date,$2,$3,$4,$5) RETURNING id', [utcDay(), ipHash, site_slug, task_id, reserve]);
+    await client.query('COMMIT');
+    return { ...verdict, logId: row.id };
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+/** After the race: replace the reservation with the estimate computed from the recorded tokens. */
+export async function settleLive(logId, raceId, actualUsd, reserve) {
+  await sql`UPDATE budget SET est_usd_spent = greatest(0, est_usd_spent - ${reserve} + ${actualUsd}) WHERE id = 1`;
+  await sql`UPDATE live_log SET race_id = ${raceId}, est_usd = ${actualUsd} WHERE id = ${logId}`;
+}
+export async function tagLive(logId, raceId) {
+  await sql`UPDATE live_log SET race_id = ${raceId} WHERE id = ${logId}`;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Seeding: copy recorded rows from one database (the persistent preview branch) to another (production), verbatim.
+
+const COPY = {
+  sites: { pk: 'id', where: 'slug = ANY($1)' },
+  pages: { pk: 'id', where: 'site_id IN (SELECT id FROM sites WHERE slug = ANY($1))', cols: 'id, site_id, url, path, title, status, text_nojs, text_js, words_nojs, words_js, has_md_twin, orphan' },
+  edges: { pk: 'src_id, dst_url', where: 'site_id IN (SELECT id FROM sites WHERE slug = ANY($1))' },
+  races: { pk: 'id', where: "site_id IN (SELECT id FROM sites WHERE slug = ANY($1)) AND mode = ANY($2)" },
+  ants: { pk: 'race_id, ant', where: "race_id IN (SELECT id FROM races WHERE site_id IN (SELECT id FROM sites WHERE slug = ANY($1)) AND mode = ANY($2))" },
+  steps: { pk: 'race_id, ant, n', where: "race_id IN (SELECT id FROM races WHERE site_id IN (SELECT id FROM sites WHERE slug = ANY($1)) AND mode = ANY($2))" },
+  fixes: { pk: 'id', where: 'site_id IN (SELECT id FROM sites WHERE slug = ANY($1))' },
+};
+export const COPY_TABLES = Object.keys(COPY);
+
+export async function exportRows(table, { slugs, modes, offset = 0, limit = 500 }) {
+  const t = COPY[table];
+  if (!t) throw Object.assign(new Error('unknown table'), { status: 400 });
+  const params = table === 'sites' || table === 'pages' || table === 'edges' || table === 'fixes' ? [slugs] : [slugs, modes];
+  const q = `SELECT ${t.cols ?? '*'} FROM ${table} WHERE ${t.where} ORDER BY ${t.pk} LIMIT ${Number(limit)} OFFSET ${Number(offset)}`;
+  const { rows } = await pool().query(q, params);
+  return rows;
+}
+
+/** Insert rows verbatim (ids kept). The first chunk of a table requires the table to be empty; a retried chunk is harmless. */
+export async function importRows(table, rows, { first = false, done = false } = {}) {
+  const t = COPY[table];
+  if (!t) throw Object.assign(new Error('unknown table'), { status: 400 });
+  if (first) {
+    const { rows: [{ n }] } = await pool().query(`SELECT count(*)::int AS n FROM ${table}`);
+    if (n) throw Object.assign(new Error(`${table} is not empty (${n} rows): seeding copies once and never overwrites`), { status: 409 });
+  }
+  let inserted = 0;
+  if (rows.length) {
+    const cols = (t.cols ?? null) ?? (await pool().query('SELECT column_name FROM information_schema.columns WHERE table_name = $1 AND is_generated = \'NEVER\' ORDER BY ordinal_position', [table])).rows.map((r) => r.column_name).join(', ');
+    const res = await pool().query(`INSERT INTO ${table} (${cols}) SELECT ${cols} FROM jsonb_populate_recordset(null::${table}, $1::jsonb) ON CONFLICT DO NOTHING`, [JSON.stringify(rows)]);
+    inserted = res.rowCount;
+  }
+  if (done && ['sites', 'pages', 'fixes'].includes(table)) {
+    await pool().query(`SELECT setval(pg_get_serial_sequence('${table}', 'id'), greatest(1, (SELECT coalesce(max(id), 1) FROM ${table})))`);
+  }
+  return inserted;
 }

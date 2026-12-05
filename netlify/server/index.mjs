@@ -2,10 +2,12 @@
 // Runs races (long loops are fine here: 30-minute requests, background work via waitUntil) and pushes every step
 // over WebSocket to whoever watches the race. Every step is also in Netlify Database, so polling/replay never depend on the socket.
 import { upgradeWebSocket, getWebSockets, onShutdown } from '@netlify/server';
-import { timingSafeEqual, randomBytes } from 'node:crypto';
+import { timingSafeEqual, randomBytes, createHash } from 'node:crypto';
 import { runAnt, MAX_STEPS } from '../../src/ant.mjs';
 import { providerOf } from '../../src/providers.mjs';
-import { store, sql, getSite, ingestSite, saveRace, saveStep, startAnt, saveAnt, finishRace, renameSite, getRace, getGraph, getStepsSince, getPair, listRaces, getRecord } from '../../src/store-pg.mjs';
+import { store, sql, getSite, ingestSite, saveRace, saveStep, startAnt, saveAnt, finishRace, renameSite, getRace, getGraph, getStepsSince, getPair, listRaces, getRecord,
+  getBudget, setBudget, reserveLive, settleLive, exportRows, importRows } from '../../src/store-pg.mjs';
+import { decide, findOption, LIVE_OPTIONS, liveCaps, worstCaseUsd, usdToCredits } from '../../src/live.mjs';
 import { buildReport } from '../../src/report.mjs';
 import prices from '../../data/prices.json' with { type: 'json' };
 import tiers from '../../data/tiers.json' with { type: 'json' };
@@ -28,6 +30,27 @@ function isAdmin(req) {
   const got = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
   if (!want || !got || got.length !== want.length) return false;
   return timingSafeEqual(Buffer.from(got), Buffer.from(want));
+}
+
+// The visitor's address is never stored: only a salted hash, used to count live races per connection per UTC day.
+function visitorHash(req) {
+  const ip = req.headers.get('x-nf-client-connection-ip') || (req.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'unknown';
+  return createHash('sha256').update(`${process.env.ANTFARM_ADMIN_TOKEN || 'antfarm'}|${ip}`).digest('hex').slice(0, 24);
+}
+
+async function budgetView(req) {
+  const { budget, usedToday, ipUsedToday } = await getBudget(visitorHash(req));
+  const reserve = worstCaseUsd();
+  const verdict = decide({ budget, usedToday, ipUsedToday, reserve });
+  const have = new Set((await sql`SELECT slug FROM sites WHERE slug = ANY(${LIVE_OPTIONS.map((o) => o.site)})`).map((r) => r.slug));
+  return {
+    open: verdict.ok, reason: verdict.reason, message: verdict.message,
+    live_enabled: budget.live_enabled, per_ip_daily: budget.per_ip_daily, global_daily: budget.global_daily,
+    est_usd_cap: budget.est_usd_cap, est_usd_spent: budget.est_usd_spent,
+    est_credits_cap: +usdToCredits(budget.est_usd_cap).toFixed(2), est_credits_spent: +usdToCredits(budget.est_usd_spent).toFixed(2),
+    used_today: usedToday, ip_used_today: ipUsedToday, worst_case_usd: +reserve.toFixed(4), ant_caps_usd: liveCaps(),
+    resets: '00:00 UTC', options: LIVE_OPTIONS.filter((o) => have.has(o.site)).map(({ id, label, site, task }) => ({ id, label, site, task })),
+  };
 }
 
 function broadcast(raceId, msg) {
@@ -62,9 +85,11 @@ function wsHandler(req, url) {
   return response;
 }
 
-async function runRace({ site, task, ants, maxSteps, mode, note, usdCap }, emit) {
+async function runRace({ site, task, ants, maxSteps, mode, note, usdCap, onId }, emit) {
   const id = `${new Date().toISOString().slice(0, 10)}-${randomBytes(4).toString('hex')}`;
   await saveRace({ id, site_id: site.id, task_id: task.id, task: task.prompt, mode, note });
+  onId?.(id);
+  try {
   emit({ type: 'race', id, site: site.slug, task: task.id, maxSteps, ants: ants.map((a) => ({ ant: a.ant, model: a.model, provider: providerOf(a.model) })) });
   const results = await Promise.all(ants.map(async (a) => {
     await startAnt(id, { ant: a.ant, model: a.model, provider: providerOf(a.model) });
@@ -81,6 +106,10 @@ async function runRace({ site, task, ants, maxSteps, mode, note, usdCap }, emit)
   const summary = { type: 'done', race: id, est_usd: +usd.toFixed(6), est_credits: +estimateCredits(usd).toFixed(4), outcomes: Object.fromEntries(results.map((r) => [r.ant, r.outcome])) };
   emit(summary);
   return summary;
+  } catch (e) {
+    await finishRace(id, 'error').catch(() => {});
+    throw e;
+  }
 }
 
 export default async function handler(req, context) {
@@ -141,10 +170,55 @@ export default async function handler(req, context) {
     return Response.json({ races: await listRaces() }, { headers: { 'cache-control': 'public, max-age=0, must-revalidate', 'netlify-cdn-cache-control': 'public, s-maxage=60, stale-while-revalidate=600' } });
   }
 
+  // The demo-budget meter: open/closed with the reason, the caps, and what has been spent (estimated).
+  if (path === '/api/budget' && req.method === 'GET') {
+    try { return json(await budgetView(req)); } catch (e) { return json({ error: 'budget unavailable', detail: String(e.message || e).slice(0, 160) }, 503); }
+  }
+
+  // Start a live race on a stored site with its preset task. The gate (kill switch, daily caps, demo budget) is checked and the
+  // worst case reserved atomically in the database; a closed gate answers with the plain reason and spends nothing.
+  if (path === '/api/live/race' && req.method === 'POST') {
+    const origin = req.headers.get('origin');
+    if (origin && new URL(origin).host !== url.host) return json({ error: 'cross-origin request refused' }, 403);
+    const body = await req.json().catch(() => ({}));
+    const opt = findOption(body.option);
+    const site = opt ? await getSite(opt.site) : null;
+    const task = opt && tasks[opt.task] ? { id: opt.task, ...tasks[opt.task] } : null;
+    if (!opt || !site || !task) return json({ error: 'unknown option', options: LIVE_OPTIONS.map((o) => o.id) }, 400);
+    const reserve = worstCaseUsd();
+    const g = await reserveLive({ ipHash: visitorHash(req), site_slug: opt.site, task_id: opt.task, reserve, decide });
+    if (!g.ok) return json({ error: 'closed', reason: g.reason, message: g.message }, g.reason === 'closed' ? 403 : 429);
+    let gotId;
+    const idP = new Promise((res) => { gotId = res; });
+    const ants = tiers.ants.map((a) => ({ ...a, usd_cap: a.live_usd_cap ?? a.usd_cap }));
+    const p = runRace({ site, task, ants, maxSteps: tiers.max_steps, mode: 'live', note: 'live race started from the public page', usdCap: 0.05, onId: gotId }, (msg) => { if (msg.race || msg.id) broadcast(msg.race || msg.id, msg); })
+      .then((sum) => settleLive(g.logId, sum.race, sum.est_usd, reserve))
+      .catch(async (e) => { gotId({ error: String(e.message || e).slice(0, 200) }); /* the reservation stays: conservative */ })
+    context?.waitUntil?.(p);
+    const id = await idP;
+    return typeof id === 'string' ? json({ id, option: opt.id, reserved_usd: +reserve.toFixed(4) }) : json({ error: 'race failed to start', detail: id.error }, 500);
+  }
+
   // ---- admin (token-gated; used by the Day-0 tests and seeding) ----
   if (path.startsWith('/api/admin/')) {
     if (!isAdmin(req)) return json({ error: 'forbidden' }, 403);
     const body = req.method === 'POST' ? await req.json().catch(() => ({})) : {};
+
+    // Kill switch and caps: flip in the database, no deploy. {live_enabled, per_ip_daily, global_daily, est_usd_cap, note}
+    if (path === '/api/admin/budget') {
+      try { return json({ ok: true, budget: req.method === 'POST' ? await setBudget(body) : (await getBudget()).budget }); } catch (e) { return json({ error: String(e.message || e) }, e.status || 500); }
+    }
+
+    // Seeding: copy recorded rows between databases, verbatim. GET exports a page of one table; POST imports a chunk.
+    if (path === '/api/admin/export' && req.method === 'GET') {
+      const q = url.searchParams;
+      try {
+        return json({ rows: await exportRows(q.get('table'), { slugs: (q.get('slugs') || '').split(',').filter(Boolean), modes: (q.get('modes') || 'seed,probe,test').split(','), offset: Number(q.get('offset') || 0), limit: Math.min(Number(q.get('limit') || 500), 2000) }) });
+      } catch (e) { return json({ error: String(e.message || e) }, e.status || 500); }
+    }
+    if (path === '/api/admin/import' && req.method === 'POST') {
+      try { return json({ ok: true, table: body.table, inserted: await importRows(body.table, body.rows || [], { first: !!body.first, done: !!body.done }) }); } catch (e) { return json({ error: String(e.message || e) }, e.status || 500); }
+    }
 
     if (path === '/api/admin/ingest') {
       const parent = body.parent_slug ? await getSite(body.parent_slug) : null;

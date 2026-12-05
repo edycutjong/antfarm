@@ -1,0 +1,22 @@
+{
+  "options": [
+    {
+      "id": "acme",
+      "site": "acme",
+      "task": "acme-custom-domain",
+      "label": "Acme Cloud docs (a test site made for this app), as they are"
+    },
+    {
+      "id": "acme-fixed",
+      "site": "acme+llms",
+      "task": "acme-custom-domain",
+      "label": "Acme Cloud docs with generated llms.txt + Markdown twins"
+    },
+    {
+      "id": "netlify",
+      "site": "docs.netlify.com",
+      "task": "netlify-secret-env",
+      "label": "docs.netlify.com (150 pages crawled on 5 Dec 2026)"
+    }
+  ]
+}

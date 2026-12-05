@@ -18,6 +18,7 @@
     <span>Ant Farm</span>
   </a>
   <p class="pitch">AI agents now read your docs more than people do. Watch three of them try a real task, and see exactly where they die.</p>
+  <a class="pill" id="pill" href="#live" hidden><i></i><span id="pill-text">Live races</span></a>
 </header>
 
 <main>
@@ -88,6 +89,24 @@
     <p class="small" id="sources"></p>
   </section>
 
+  <section class="livebox" id="live" aria-labelledby="live-title">
+    <h2 id="live-title">Race it live</h2>
+    <p class="lede">Three ants, a preset task, a stored docs site. The race streams here step by step, then becomes a recording like the others. Live races use real credits from a small, capped demo budget, so they can be closed.</p>
+    <div class="live-grid">
+      <form id="live-form" class="live-form">
+        <fieldset id="live-options"><legend>Pick the docs to race on</legend></fieldset>
+        <button type="submit" id="live-go" class="primary" disabled>Checking the demo budget…</button>
+        <p class="live-state" id="live-state" role="status" aria-live="polite"></p>
+      </form>
+      <div class="meter" aria-labelledby="meter-title">
+        <h3 id="meter-title">Demo budget</h3>
+        <div class="bar" role="img" id="meter-bar" aria-label="Demo budget spent"><i id="meter-fill"></i></div>
+        <dl class="meter-facts" id="meter-facts"></dl>
+        <p class="small" id="meter-note"></p>
+      </div>
+    </div>
+  </section>
+
   <section class="steps" aria-labelledby="log-title">
     <h2 id="log-title">Every step, as recorded</h2>
     <ol class="log" id="log"></ol>
@@ -95,7 +114,16 @@
 </main>
 
 <footer class="foot">
-  <p>Every race on this page is a recording of real model calls through Netlify AI Gateway, stored in Netlify Database and never edited. Crawled pages and races are stored and shown publicly. Cost is estimated: provider-reported tokens × published list price.</p>
+  <section class="datause" id="data-use" aria-labelledby="du-title">
+    <h2 id="du-title">Data use</h2>
+    <ul>
+      <li><b>What is stored, and shown publicly:</b> the text, titles and links of the pages crawled for a race (the Acme Cloud test site, and docs.netlify.com), every step each ant took with its token counts, and each ant's final answer. All of it is visible on this page and through <a href="/api/replays">/api/replays</a>.</li>
+      <li><b>How pages were crawled:</b> robots.txt respected, a generic user agent (<code>AntFarmBot/0.1</code>), one request per second, 150 pages at most. Pages a site's robots.txt or a bot wall blocks are shown as blocked, never worked around. Only the two sites above are stored.</li>
+      <li><b>Who is not stored:</b> visitors. There are no accounts or cookies. A live race stores only a salted hash of your connection address, used to count live races per day, and nothing else about you.</li>
+      <li><b>Models:</b> every call goes through Netlify AI Gateway. Cost on this page is estimated (provider-reported tokens × published list price), not billed amounts.</li>
+    </ul>
+  </section>
+  <p>Every race on this page is a recording of real model calls through Netlify AI Gateway, stored in Netlify Database and never edited.</p>
   <p>The Acme Cloud docs are a test site made for this app: <a href="/acme/">/acme/</a>.</p>
 </footer>
 <script type="module" src="/js/app.js"></script>
