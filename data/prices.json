@@ -1,0 +1,80 @@
+{
+ "source": "OpenRouter public models API (https://openrouter.ai/api/v1/models), list prices per provider",
+ "fetched": "2026-12-05",
+ "credits_per_usd": 180,
+ "credits_source": "https://docs.netlify.com/build/ai-gateway/overview/ (Rate limits: $1 USD of AI model usage equates to 180 credits)",
+ "models": {
+  "gpt-5-nano": {
+   "provider": "openai",
+   "usd_per_mtok_in": 0.05,
+   "usd_per_mtok_out": 0.4,
+   "usd_per_mtok_cached_in": 0.005
+  },
+  "gpt-5-mini": {
+   "provider": "openai",
+   "usd_per_mtok_in": 0.25,
+   "usd_per_mtok_out": 2.0,
+   "usd_per_mtok_cached_in": 0.025
+  },
+  "gpt-6-luna": {
+   "provider": "openai",
+   "usd_per_mtok_in": 0.1,
+   "usd_per_mtok_out": 0.5,
+   "usd_per_mtok_cached_in": 0.01
+  },
+  "gpt-6.1-terra": {
+   "provider": "openai",
+   "usd_per_mtok_in": 1.0,
+   "usd_per_mtok_out": 5.0,
+   "usd_per_mtok_cached_in": 0.05
+  },
+  "gpt-6.1-sol": {
+   "provider": "openai",
+   "usd_per_mtok_in": 2.0,
+   "usd_per_mtok_out": 10.0,
+   "usd_per_mtok_cached_in": 0.1
+  },
+  "claude-haiku-5-5": {
+   "provider": "anthropic",
+   "usd_per_mtok_in": 0.1,
+   "usd_per_mtok_out": 0.5,
+   "usd_per_mtok_cached_in": 0.01
+  },
+  "claude-sonnet-5-5": {
+   "provider": "anthropic",
+   "usd_per_mtok_in": 2.0,
+   "usd_per_mtok_out": 10.0,
+   "usd_per_mtok_cached_in": 0.1
+  },
+  "claude-opus-5-5": {
+   "provider": "anthropic",
+   "usd_per_mtok_in": 4.0,
+   "usd_per_mtok_out": 20.0,
+   "usd_per_mtok_cached_in": 0.2
+  },
+  "gemini-3.1-flash-lite": {
+   "provider": "gemini",
+   "usd_per_mtok_in": 0.25,
+   "usd_per_mtok_out": 1.5,
+   "usd_per_mtok_cached_in": 0.025
+  },
+  "gemini-3.5-flash-lite": {
+   "provider": "gemini",
+   "usd_per_mtok_in": 0.3,
+   "usd_per_mtok_out": 2.5,
+   "usd_per_mtok_cached_in": 0.03
+  },
+  "gemini-3.7-flash": {
+   "provider": "gemini",
+   "usd_per_mtok_in": 0.75,
+   "usd_per_mtok_out": 3.75,
+   "usd_per_mtok_cached_in": 0.075
+  },
+  "gemini-4-neon": {
+   "provider": "gemini",
+   "usd_per_mtok_in": 3.0,
+   "usd_per_mtok_out": 15.0,
+   "usd_per_mtok_cached_in": 0.15
+  }
+ }
+}
