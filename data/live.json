@@ -10,7 +10,7 @@
       "id": "acme-fixed",
       "site": "acme+llms",
       "task": "acme-custom-domain",
-      "label": "Acme Cloud docs with generated llms.txt + Markdown twins"
+      "label": "Acme Cloud docs with generated Markdown twins + llms.txt"
     },
     {
       "id": "netlify",

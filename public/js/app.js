@@ -24,7 +24,7 @@ const PROVIDER = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Google' };
 const baseSlug = (s) => String(s || '').split('+')[0];
 function siteName(slug) {
   const base = baseSlug(slug), name = base === 'acme' ? 'Acme Cloud docs' : base;
-  return slug.endsWith('+llms') ? `${name} + Markdown twins & llms.txt` : name;
+  return slug.endsWith('+llms') ? `${name} + Markdown twins + llms.txt` : name;
 }
 
 const S = {
@@ -95,8 +95,9 @@ function renderHead() {
   const done = cur?.lines?.length && cur.lines.every((l) => l.outcome);
   const k = done ? cur.lines.filter((l) => l.solved).length : 0, n = cur?.lines?.length ?? 0;
   $('race-title').textContent = S.live || !done ? `${siteName(d.race.site_slug)} · ${pages} pages${acme ? ' (a test site)' : ''}`
-    : d.pair?.role === 'before' ? `With Markdown twins + llms.txt: ${k} of ${n} finished` : `${k} of ${n} AI agents finished this docs task`;
-  $('site').textContent = S.live || !done ? '' : `${siteName(d.race.site_slug)} · ${pages} pages${acme ? ': a test site written for this app, with common docs failures built in on purpose' : ''}`;
+    : d.pair?.role === 'before' ? `With Markdown twins + llms.txt: ${k} of ${n} solved it` : `${k} of ${n} AI agents solved this docs task`;
+  const provs = [...new Set(d.ants.map((a) => PROVIDER[a.provider] ?? a.provider))];
+  $('site').replaceChildren(...(S.live ? [] : [el('b', {}, 'Through Netlify AI Gateway: '), `${fmtInt(d.steps.length)} model calls to ${provs.join(', ').replace(/, ([^,]*)$/, ' and $1')} · median ${fmtSec(median(d.steps.map((x) => x.ms)))} each · no provider keys in our code`]));
   $('task').replaceChildren(el('b', {}, 'Task: '), d.race.task);
   const v = $('variant');
   v.hidden = !d.pair;
@@ -125,7 +126,7 @@ function renderMeta() {
   const item = (k, v, cls = '') => el('div', { class: cls }, el('dt', {}, k), el('dd', {}, v));
   $('meta').replaceChildren(
     item(d.pair?.role === 'before' ? 'Re-race recorded' : 'Recorded', fmtWhen(d.race.started_at)),
-    item('Netlify AI Gateway', gatewayLine(d), 'gw'),
+    item('Site', `${siteName(d.race.site_slug)} · ${d.graph.nodes.filter((n) => n.kind === 'page').length} pages${baseSlug(d.race.site_slug) === 'acme' ? ' (a test site written for this app, with common docs failures built in on purpose)' : ''}`),
     item('Tokens', `${fmtInt(tot.in_tokens)} in · ${fmtInt(tot.out_tokens)} out`),
     item('Cost', `${fmtUsd(tot.est_usd)} est. (≈${(tot.est_usd * cpu).toFixed(1)} credits)`),
     ...(d.race.site_pages ? [item('Crawl', crawlLine(d.race, d.graph), 'crawl')] : []),
@@ -133,11 +134,6 @@ function renderMeta() {
   );
 }
 
-// Every step is one model call through Netlify AI Gateway; ms is its round trip as measured on the Server.
-function gatewayLine(d) {
-  const provs = [...new Set(d.ants.map((a) => PROVIDER[a.provider] ?? a.provider))];
-  return `${fmtInt(d.steps.length)} tool calls to ${provs.join(', ').replace(/, ([^,]*)$/, ' and $1')} from one Netlify account, no provider keys · median ${fmtSec(median(d.steps.map((x) => x.ms)))} per call`;
-}
 
 // ---------- ant cards ----------
 function priceLine(model) {
@@ -196,7 +192,7 @@ function applyUpTo(vt) {
       o.className = 'out ' + (out.solved ? 'ok' : 'no');
       const f = out.facts;
       o.replaceChildren(`${out.solved ? '✓ solved' : '✕ not solved'} in ${out.hops} hops`,
-        f && !out.solved ? (() => { const t = `missing ${f.missing.join(', ')}${f.stale?.length ? ` · gave outdated ${f.stale.join(', ')}` : ''}`; return el('small', { title: t }, t); })() : '');
+        f && !out.solved ? (() => { const t = `missing ${f.missing.join(', ')}${f.stale?.length ? ` · mentions outdated ${f.stale.join(', ')}` : ''}`; return el('small', { title: t }, `missing ${f.missing.length} of ${f.total ?? f.missing.length} facts${f.stale?.length ? ' · mentions outdated values' : ''}`); })() : '');
     }
     else o.textContent = '';
   }
@@ -232,18 +228,20 @@ function showVerdict() {
   if (!cur?.lines?.length) return;
   const k = solvedOf(cur), n = cur.lines.length;
   const v = $('verdict');
-  const big = el('p', { class: 'v-big ' + (k === n ? 'ok' : k ? 'mid' : 'no') }, `${k} of ${n} finished`);
+  const big = el('p', { class: 'v-big ' + (k === n ? 'ok' : k ? 'mid' : 'no') }, `${k} of ${n} solved it`);
+  const close = el('button', { type: 'button', class: 'v-close', 'aria-label': 'Close' }, '×'); close.addEventListener('click', hideVerdict);
+  const nw = (t) => el('span', { class: 'nw' }, t);
   const btn = (label, cls, fn) => { const b = el('button', { type: 'button', class: cls }, label); b.addEventListener('click', fn); return b; };
   if (after && !isAfter) {
-    v.replaceChildren(big, el('p', { class: 'v-sub' }, `${fmtInt(cur.totals.steps)} steps · ${fmtInt(totTok(cur))} tokens · ${fmtUsd(cur.totals.est_usd)} est., on the docs as they are`),
+    v.replaceChildren(close, big, el('p', { class: 'v-sub' }, nw(`${fmtInt(cur.totals.steps)} steps`), ' · ', nw(`${fmtInt(totTok(cur))} tokens`), ' · ', nw(`${fmtUsd(cur.totals.est_usd)} est.`), ' · ', nw('on the docs as they are')),
       btn('Replay it on the fixed docs →', 'primary', () => goPair('after')),
       el('p', { class: 'v-small' }, 'A recorded re-race: the same three models and task, on a copy with a Markdown twin of every page and an llms.txt.'));
   } else if (after && isAfter) {
-    v.replaceChildren(big, el('p', { class: 'v-sub' }, `Before the fix: ${solvedOf(before)} of ${before.lines.length} · steps ${fmtInt(before.totals.steps)} → ${fmtInt(cur.totals.steps)} · tokens ${String(pct(totTok(before), totTok(cur))).replace('-', '−')} % · cost ${fmtUsd(before.totals.est_usd)} → ${fmtUsd(cur.totals.est_usd)} est.`),
+    v.replaceChildren(close, big, el('p', { class: 'v-sub' }, nw(`Before the fix: ${solvedOf(before)} of ${before.lines.length}`), ' · ', nw(`steps ${fmtInt(before.totals.steps)} → ${fmtInt(cur.totals.steps)}`), ' · ', nw(`tokens ${String(pct(totTok(before), totTok(cur))).replace('-', '−')} %`), ' · ', nw(`cost ${fmtUsd(before.totals.est_usd)} → ${fmtUsd(cur.totals.est_usd)} est.`)),
       el('div', { class: 'v-row' }, btn('Read the AX report ↓', 'primary', () => $('report').scrollIntoView({ behavior: 'smooth' })), btn('Back to the docs as they are', '', () => goPair('before'))),
-      el('p', { class: 'v-small' }, 'Computed from these two recorded races. One task, so a lead, not a benchmark.'));
+      el('p', { class: 'v-small' }, 'Computed from these two recorded races: one task, three models. A lead, not a benchmark.'));
   } else {
-    v.replaceChildren(big, el('p', { class: 'v-sub' }, `${fmtInt(cur.totals.steps)} steps · ${fmtInt(totTok(cur))} tokens · ${fmtUsd(cur.totals.est_usd)} est.`),
+    v.replaceChildren(close, big, el('p', { class: 'v-sub' }, `${fmtInt(cur.totals.steps)} steps · ${fmtInt(totTok(cur))} tokens · ${fmtUsd(cur.totals.est_usd)} est.`),
       btn('Read the AX report ↓', 'primary', () => $('report').scrollIntoView({ behavior: 'smooth' })));
   }
   v.hidden = false;
@@ -293,12 +291,12 @@ function renderReport() {
     return parts.join(' → ');
   };
   const head = after
-    ? el('tr', {}, el('th', {}, 'ant'), el('th', {}, 'docs as they are'), el('th', {}, 'with twins + llms.txt'), el('th', {}, 'where it got stuck (before)'))
+    ? el('tr', {}, el('th', {}, 'ant'), el('th', {}, 'docs as they are'), el('th', {}, 'with Markdown twins + llms.txt'), el('th', {}, 'where it got stuck (before)'))
     : el('tr', {}, el('th', {}, 'ant'), el('th', {}, 'result'), el('th', {}, 'tokens in / out'), el('th', {}, 'where it got stuck'));
   const rows = before.lines.slice().sort((a, b) => TIERS.indexOf(a.ant) - TIERS.indexOf(b.ant)).map((l) => {
     const sw = el('span', { class: 'sw', style: `background:${COLORS[l.ant]}` });
     const who = el('td', {}, sw, el('b', {}, l.model), el('br'), el('span', { class: 'small' }, l.ant));
-    if (after) { const m = after.lines.find((x) => x.model === l.model); return el('tr', {}, who, el('td', { class: 'num', 'data-label': 'docs as they are' }, ...cell(l)), el('td', { class: 'num', 'data-label': 'with twins + llms.txt' }, ...cell(m)), el('td', { 'data-label': 'where it got stuck (before)' }, firstDeath(l))); }
+    if (after) { const m = after.lines.find((x) => x.model === l.model); return el('tr', {}, who, el('td', { class: 'num', 'data-label': 'docs as they are' }, ...cell(l)), el('td', { class: 'num', 'data-label': 'with Markdown twins + llms.txt' }, ...cell(m)), el('td', { 'data-label': 'where it got stuck (before)' }, firstDeath(l))); }
     return el('tr', {}, who, el('td', { class: 'num', 'data-label': 'result' }, ...cell(l)), el('td', { class: 'num', 'data-label': 'tokens in / out' }, `${fmtInt(l.in_tokens)} / ${fmtInt(l.out_tokens)}`), el('td', { 'data-label': 'where it got stuck' }, firstDeath(l)));
   });
   $('runs-title').textContent = after ? 'Before and after the fix (same task, same three models)' : 'How each ant did';
@@ -314,8 +312,8 @@ function renderReport() {
   const cps = [...per.values()].sort((a, b) => order.indexOf(a.model) - order.indexOf(b.model));
   $('cps').replaceChildren(...cps.map((c) => el('li', {}, el('b', {}, c.model), ': ',
     c.solved ? `${fmtUsd(c.est_usd / c.solved)} per success (≈${((c.est_usd / c.solved) * cpu).toFixed(2)} credits)` : el('span', { class: 'no' }, 'no success yet'),
-    el('span', { class: 'small' }, ` · ${c.solved} of ${c.runs} recorded run${c.runs === 1 ? '' : 's'} solved, with and without the fix${c.stopped ? `; ${c.stopped} stopped by a cost cap` : ''}`))));
-  $('cps-note').textContent = `Every recorded run of this task on ${siteName(baseSlug(d.race.site_slug))}, before and after the fix, including one-ant test runs. Spend ÷ solves.`;
+    el('span', { class: 'small' }, ` · solved ${c.solved} of ${c.runs} recorded run${c.runs === 1 ? '' : 's'} (${(rep.record ?? []).filter((r) => r.model === c.model).sort((a, b) => a.site.endsWith('+llms') - b.site.endsWith('+llms')).map((r) => `${r.site.endsWith('+llms') ? 'with the fix' : 'as they are'}: ${r.solved} of ${r.runs}`).join('; ')})${c.stopped ? `; ${c.stopped} stopped by a cost cap` : ''}`))));
+  $('cps-note').textContent = `Every recorded run of this task on this ${d.graph.nodes.filter((n) => n.kind === 'page').length}-page version of ${siteName(baseSlug(d.race.site_slug))} and its fixed copy, including one-ant test runs. Spend ÷ solves.`;
   const credUrl = String(d.prices?.credits_source ?? '').match(/https?:\/\/\S+/)?.[0];
   $('sources').replaceChildren(`Estimated cost = provider-reported tokens × list price (${d.prices?.source ?? 'data/prices.json'}, fetched ${d.prices?.fetched ?? '?'}). 1 USD of AI Gateway use = ${cpu} Netlify credits (`,
     credUrl ? el('a', { href: credUrl, rel: 'noopener' }, 'Netlify AI Gateway docs') : 'Netlify docs', '). Graded against the task\'s facts; the model\'s own claim never counts. Grading looks for each fact as text in the final answer, so it cannot tell an answer that gives a fact from one that warns against it. Each ant reads what an agent without JavaScript gets: a page\'s first 350 words and its first 25 links. The ants\' instructions mention that many docs sites publish /llms.txt, as many agent prompts do, so asking for it is prompted, not discovered.');
@@ -348,6 +346,7 @@ async function goPair(role) {
   try { show(await loadReplay(want), { keepLayout: true }); }
   catch (e) { $('fix').disabled = false; $('fix-note').textContent = `Could not load the recorded re-race (${e.message || e}). Try again in a moment.`; }
 }
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('verdict').hidden) hideVerdict(); });
 $('copy-fixes').addEventListener('click', async () => {
   const d = S.replay, b = $('copy-fixes');
   if (!d || !S.fixList?.length) return;

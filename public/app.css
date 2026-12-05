@@ -96,7 +96,7 @@ canvas#stage:focus-visible { outline: 2px solid var(--mid); outline-offset: -2px
 .primary:hover:not(:disabled) { background: rgba(134,224,138,.2); }
 .primary:active:not(:disabled) { transform: translateY(1px); }
 .primary:disabled { border-color: var(--line); color: var(--dim); background: transparent; cursor: not-allowed; }
-.fix-note { margin: 0; color: var(--muted); font-size: .85rem; max-width: 52rem; }
+.fix-note { margin: 0; color: var(--muted); font-size: .85rem; max-width: 46rem; }
 
 .report, .steps { margin-top: 2rem; border-top: 1px solid var(--line); padding-top: 1.2rem; }
 h2 { font: 600 1.3rem var(--serif); margin: 0 0 .4rem; }
@@ -194,10 +194,11 @@ td .sw { display: inline-block; width: .55rem; height: .55rem; border-radius: 50
 @media (min-width: 901px) and (max-height: 880px) { .ant .now { -webkit-line-clamp: 1; min-height: 1.35em; } .ant .prov { width: auto; margin-left: auto; font-size: .74rem; } .ant .prov .pr { display: none; } .race-head { padding-top: .8rem; } .meta { margin: .6rem 0 .7rem; } }
 /* the line under the H1: which site, and that Acme is a test site */
 .site { margin: .1rem 0 .35rem; color: var(--muted); font-size: .9rem; }
+.site b { color: var(--mid); font-weight: 600; }
 .site:empty { display: none; }
 /* end-of-replay verdict over the stage: the before → after beat */
 .verdict { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(30rem, calc(100% - 2rem)); text-align: center;
-  background: rgba(16,14,10,.92); border: 1px solid var(--line); border-radius: 14px; padding: 1.1rem 1.3rem 1rem; box-shadow: 0 18px 60px rgba(0,0,0,.55);
+  background: rgba(16,14,10,.97); border: 1px solid var(--line); border-radius: 14px; padding: 1.1rem 1.3rem 1rem; box-shadow: 0 18px 60px rgba(0,0,0,.55);
   animation: verdict-in .35s ease-out; z-index: 2; }
 .verdict .v-big { margin: 0; font: 600 clamp(1.6rem, 3vw, 2.2rem)/1.1 var(--serif); }
 .verdict .v-big.no { color: var(--red); } .verdict .v-big.mid { color: var(--mid); } .verdict .v-big.ok { color: var(--green); }
@@ -220,3 +221,7 @@ button.ghost { font: 500 .76rem var(--sans); letter-spacing: 0; text-transform: 
   border-radius: 7px; padding: .3rem .6rem; min-height: 2rem; cursor: pointer; transition: border-color .15s, background .15s; }
 button.ghost:hover { border-color: var(--mid); background: rgba(244,193,82,.06); }
 .cheapest .none { color: var(--mid); }
+.verdict .v-close { position: absolute; top: .35rem; right: .45rem; min-height: 0; width: 2rem; height: 2rem; padding: 0; border: 0; background: transparent; color: var(--muted); font-size: 1.3rem; line-height: 1; }
+.verdict .v-close:hover { color: var(--text); background: rgba(234,220,191,.06); }
+.verdict .nw { white-space: nowrap; }
+.log-legend { margin: -.3rem 0 .5rem; }
