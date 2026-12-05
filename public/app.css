@@ -95,7 +95,8 @@ h3 { font: 600 .78rem var(--sans); text-transform: uppercase; letter-spacing: .0
 .headline b { color: var(--green); font-weight: 600; }
 .headline .none { color: var(--mid); }
 .headline small { display: block; font: .86rem var(--sans); color: var(--muted); margin-top: .3rem; }
-.report-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 2rem; }
+.report-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 2rem; }
+.report-grid > * { min-width: 0; }
 .table-wrap { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: .84rem; }
 th, td { text-align: left; padding: .4rem .6rem .4rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
