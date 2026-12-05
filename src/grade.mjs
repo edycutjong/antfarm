@@ -15,10 +15,14 @@ export function citesGold(task, citedUrl) {
   return task.gold_urls.some((g) => canonPath(g) === c);
 }
 
+/** Which gold facts an answer lacks and which outdated values it mentions (the basis of every grade). */
+export function factCheck(task, answer) {
+  const a = norm(answer || '');
+  return { missing: task.gold_facts.filter((f) => !a.includes(norm(f))), stale: (task.stale_facts ?? []).filter((f) => a.includes(norm(f))) };
+}
+
 export function grade(task, answer, citedUrl = '') {
-  const a = norm(answer);
-  const missing = task.gold_facts.filter((f) => !a.includes(norm(f)));
-  const stale = (task.stale_facts ?? []).filter((f) => a.includes(norm(f)));
+  const { missing, stale } = factCheck(task, answer);
   const gold = citesGold(task, citedUrl);
   const cite = `cited ${citedUrl || '(none)'}${task.gold_urls?.length ? (gold ? ' (a gold page)' : ' (not a gold page)') : ''}`;
   if (!missing.length) return { solved: true, cited_gold: gold, reason: `all ${task.gold_facts.length} facts present${stale.length ? `; also mentions outdated ${stale.join(', ')}` : ''}; ${cite}` };
