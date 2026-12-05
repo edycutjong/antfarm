@@ -111,8 +111,9 @@ export class Stage {
       if (!many && n.kind !== 'twin') {
         g.font = `${n.name === 'home' ? 600 : 400} 10.5px ui-sans-serif, system-ui, sans-serif`;
         g.fillStyle = n.kind === 'llms' ? GREEN : 'rgba(234,220,191,.62)';
-        g.textAlign = 'center'; g.fillText(n.name, x, y + n.r + 12);
-        const lw = g.measureText(n.name).width; this.labelRects.push({ x: x - lw / 2, y: y + n.r + 3, w: lw, h: 11 });
+        const lw = g.measureText(n.name).width;
+        const lx = Math.max(lw / 2 + 3, Math.min(this.w - lw / 2 - 3, x)); // keep labels inside the stage
+        g.textAlign = 'center'; g.fillText(n.name, lx, y + n.r + 12); this.labelRects.push({ x: lx - lw / 2, y: y + n.r + 3, w: lw, h: 11 });
       }
     }
   }

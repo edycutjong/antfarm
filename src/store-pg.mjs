@@ -206,6 +206,7 @@ export async function getRecord(siteIds, taskId) {
   return sql`SELECT s.slug AS site, a.model, count(*)::int AS runs,
                     count(*) FILTER (WHERE a.outcome = 'solved')::int AS solved,
                     count(*) FILTER (WHERE a.outcome IN ('capped', 'error'))::int AS stopped,
+                    count(*) FILTER (WHERE r.mode = 'probe')::int AS probes,
                     coalesce(sum(a.est_usd), 0)::float AS est_usd
              FROM ants a JOIN races r ON r.id = a.race_id JOIN sites s ON s.id = r.site_id
              WHERE r.site_id = ANY(${siteIds}) AND r.task_id = ${taskId} AND r.status = 'done' AND a.outcome IS NOT NULL

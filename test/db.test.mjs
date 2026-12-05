@@ -211,7 +211,7 @@ test('replay data: graph (pages, twins, llms.txt), before/after pairing that ski
 
   const rec = await S.getRecord([base.id, fixed.id], task.id);
   const nano = rec.find((r) => r.site === 'acme+fix' && r.model === 'gpt-5-nano');
-  assert.deepEqual([nano.runs, nano.solved], [2, 1]); // the probe's failed run still counts in the record
+  assert.deepEqual([nano.runs, nano.solved, nano.probes], [2, 1, 1]); // the probe's failed run still counts in the record
   assert.equal(+nano.est_usd.toFixed(3), 0.003);
 
   const since = await S.getStepsSince('pair-after', null);

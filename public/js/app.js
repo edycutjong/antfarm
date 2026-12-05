@@ -21,7 +21,7 @@ const PROVIDER = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Google' };
 const baseSlug = (s) => String(s || '').split('+')[0];
 function siteName(slug) {
   const base = baseSlug(slug), name = base === 'acme' ? 'Acme Cloud docs' : base;
-  return slug.endsWith('+llms') ? `${name} + generated llms.txt` : name;
+  return slug.endsWith('+llms') ? `${name} + llms.txt & Markdown twins` : name;
 }
 
 const S = {
@@ -181,7 +181,9 @@ function applyUpTo(vt) {
 // ---------- report ----------
 function recordLine(rep, cg) {
   const r = (rep.record ?? []).find((x) => x.site === cg.site && x.model === cg.model);
-  return r ? ` ${cg.site.endsWith('+llms') ? 'With the llms.txt fix' : 'On these docs'}, ${cg.model} solved ${r.solved} of ${r.runs} recorded run${r.runs === 1 ? '' : 's'}.` : '';
+  if (!r) return '';
+  const probe = r.probes ? ` (${r.probes === 1 ? 'one of them a one-ant test run' : `${r.probes} of them one-ant test runs`}, not shown as a replay)` : '';
+  return ` ${cg.site.endsWith('+llms') ? 'With the fix' : 'On these docs'}, ${cg.model} solved ${r.solved} of ${r.runs} recorded run${r.runs === 1 ? '' : 's'}${probe}.`;
 }
 /** When the docs as they are had no solve, say so next to the winner of the fixed copy. */
 function beforeLine(rep) {
@@ -193,7 +195,7 @@ function renderReport() {
   if (!rep) return;
   const cpu = d.prices?.credits_per_usd ?? 180;
   const cg = rep.cheapest_good_enough;
-  const variantName = (slug) => (slug?.endsWith('+llms') ? 'with the generated llms.txt' : 'on the docs as they are');
+  const variantName = (slug) => (slug?.endsWith('+llms') ? 'with llms.txt + Markdown twins' : 'on the docs as they are');
   $('headline').replaceChildren(...(cg
     ? ['Cheapest model that’s good enough: ', el('b', {}, cg.model), ` (${variantName(cg.site)})`, el('small', {}, `Solved in ${cg.hops} hops for ${fmtUsd(cg.est_usd)} est.: the cheapest run that solved this one task. Computed from the race logs.${recordLine(rep, cg)}${beforeLine(rep)}`)]
     : ['Cheapest model that’s good enough: ', el('span', { class: 'none' }, 'none of the three'), el('small', {}, `No ant solved this task in the recorded ${rep.races.length > 1 ? 'races' : 'race'}. Computed from the race logs; it fills in only when an ant actually solves the task.`)]));
@@ -204,19 +206,23 @@ function renderReport() {
   const after = d.pair ? (d.pair.role === 'before' ? races[0] : races[1]) : null;
   const cell = (l) => (l ? [el('span', { class: l.solved ? 'ok' : 'no' }, l.solved ? '✓ solved' : '✕ ' + l.label), el('br'), `${l.hops} hops · ${fmtUsd(l.est_usd)}`,
     l.facts?.missing.length && !l.solved ? [el('br'), el('span', { class: 'small' }, `missing ${l.facts.missing.join(', ')}`)] : ''] : ['—']);
+  // every dead end in order, then the misleading page if the answer copied outdated values from it
   const firstDeath = (l) => {
-    if (l?.dead_ends?.[0]) return `${short(l.dead_ends[0].path)}: ${l.dead_ends[0].label}`;
-    if (l && !l.solved && l.facts?.stale.length && l.cited) return `no dead end: copied outdated values from ${short(l.cited)}`;
-    return '—';
+    if (!l) return '—';
+    const parts = l.dead_ends.map((d) => `${short(d.path)}: ${d.label}`);
+    const blamed = rep.fixes.some((f) => f.kind === 'stale' && keyOf(f.path) === keyOf(l.cited || ''));
+    if (!l.solved && blamed) parts.push(`copied outdated values from ${short(l.cited)}`);
+    if (!parts.length) return l.solved ? '—' : 'no dead end met';
+    return parts.join(' → ');
   };
   const head = after
-    ? el('tr', {}, el('th', {}, 'ant'), el('th', {}, 'docs as they are'), el('th', {}, 'with llms.txt'), el('th', {}, 'what stopped it (before)'))
-    : el('tr', {}, el('th', {}, 'ant'), el('th', {}, 'result'), el('th', {}, 'tokens in / out'), el('th', {}, 'what stopped it'));
+    ? el('tr', {}, el('th', {}, 'ant'), el('th', {}, 'docs as they are'), el('th', {}, 'with llms.txt + twins'), el('th', {}, 'where it got stuck (before)'))
+    : el('tr', {}, el('th', {}, 'ant'), el('th', {}, 'result'), el('th', {}, 'tokens in / out'), el('th', {}, 'where it got stuck'));
   const rows = before.lines.slice().sort((a, b) => TIERS.indexOf(a.ant) - TIERS.indexOf(b.ant)).map((l) => {
     const sw = el('span', { class: 'sw', style: `background:${COLORS[l.ant]}` });
     const who = el('td', {}, sw, el('b', {}, l.model), el('br'), el('span', { class: 'small' }, l.ant));
-    if (after) { const m = after.lines.find((x) => x.model === l.model); return el('tr', {}, who, el('td', { class: 'num', 'data-label': 'docs as they are' }, ...cell(l)), el('td', { class: 'num', 'data-label': 'with llms.txt' }, ...cell(m)), el('td', { 'data-label': 'what stopped it (before)' }, firstDeath(l))); }
-    return el('tr', {}, who, el('td', { class: 'num', 'data-label': 'result' }, ...cell(l)), el('td', { class: 'num', 'data-label': 'tokens in / out' }, `${fmtInt(l.in_tokens)} / ${fmtInt(l.out_tokens)}`), el('td', { 'data-label': 'what stopped it' }, firstDeath(l)));
+    if (after) { const m = after.lines.find((x) => x.model === l.model); return el('tr', {}, who, el('td', { class: 'num', 'data-label': 'docs as they are' }, ...cell(l)), el('td', { class: 'num', 'data-label': 'with llms.txt + twins' }, ...cell(m)), el('td', { 'data-label': 'where it got stuck (before)' }, firstDeath(l))); }
+    return el('tr', {}, who, el('td', { class: 'num', 'data-label': 'result' }, ...cell(l)), el('td', { class: 'num', 'data-label': 'tokens in / out' }, `${fmtInt(l.in_tokens)} / ${fmtInt(l.out_tokens)}`), el('td', { 'data-label': 'where it got stuck' }, firstDeath(l)));
   });
   $('runs-title').textContent = after ? 'Before and after the fix (same task, same three models)' : 'How each ant did';
   $('runs').replaceChildren(el('thead', {}, head), el('tbody', {}, ...rows));
@@ -241,13 +247,16 @@ function renderFix() {
   const d = S.replay, btn = $('fix'), note = $('fix-note');
   if (S.live) { btn.disabled = true; note.textContent = 'Watching a live race.'; return; }
   if (d.pair?.role === 'after') {
-    btn.disabled = false; btn.textContent = 'Simulate fix: generate llms.txt';
+    btn.disabled = false; btn.textContent = 'Simulate fix: generate llms.txt + Markdown twins';
     note.textContent = 'Plays the recorded re-race: the same three models, the same task, on a copy of these docs with a generated llms.txt and a Markdown twin of every page. Nothing else changed.';
   } else if (d.pair?.role === 'before') {
     btn.disabled = false; btn.textContent = 'Back to the docs as they are';
-    note.textContent = 'This copy adds /llms.txt and a Markdown twin of every page (green). The pages themselves are unchanged.';
+    // what the ants actually used, counted from this race's steps
+    const used = (re) => new Set(d.steps.filter((s) => (s.tool === 'open' || s.tool === 'follow' || s.tool === 'answer') && re.test(s.path || s.arg || '')).map((s) => s.ant)).size;
+    const n = d.ants.length;
+    note.textContent = `This copy adds /llms.txt and a Markdown twin of every page (green); the pages themselves are unchanged. In this race ${used(/\/llms\.txt$/)} of ${n} ants opened llms.txt and ${used(/\.md$/)} of ${n} read or cited a Markdown twin.`;
   } else {
-    btn.disabled = true; btn.textContent = 'Simulate fix: generate llms.txt';
+    btn.disabled = true; btn.textContent = 'Simulate fix: generate llms.txt + Markdown twins';
     note.textContent = 'The re-race on the fixed copy has not been recorded yet for this race.';
   }
 }

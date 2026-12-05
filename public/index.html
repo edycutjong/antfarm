@@ -30,7 +30,7 @@
       </div>
       <div class="variant" id="variant" role="group" aria-label="Which docs" hidden>
         <button type="button" data-role="before" aria-pressed="true">Docs as they are</button>
-        <button type="button" data-role="after" aria-pressed="false">With generated llms.txt</button>
+        <button type="button" data-role="after" aria-pressed="false">With llms.txt + .md twins</button>
       </div>
     </div>
     <dl class="meta" id="meta" aria-live="polite"></dl>
@@ -63,7 +63,7 @@
     </div>
 
     <div class="actions">
-      <button type="button" id="fix" class="primary" disabled>Simulate fix: generate llms.txt</button>
+      <button type="button" id="fix" class="primary" disabled>Simulate fix: generate llms.txt + Markdown twins</button>
       <p class="fix-note" id="fix-note"></p>
     </div>
   </section>
@@ -79,7 +79,7 @@
       <div>
         <h3>Top fixes, ranked by ant deaths</h3>
         <ol class="fixes" id="fixes"></ol>
-        <p class="small">An ant death = an ant run that met this dead end (or copied this page's outdated values) and then failed the task. Counted over the races shown; ties go to the fix more runs met.</p>
+        <p class="small">An ant death = an ant run that met this dead end (or copied this page's outdated values) and then failed the task. Counted over the races shown (before and after combined); ties go to the fix more runs met.</p>
       </div>
     </div>
     <h3>Estimated cost per success, over every recorded run</h3>
