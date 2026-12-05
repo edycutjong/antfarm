@@ -30,7 +30,7 @@ Open the [live site](https://antfarm-ax.netlify.app). The first paint is a **rec
 2. The replay ends on a verdict: **0 of 3 AI agents solved the docs task.**
 3. One click re-races the *same task* on a copy of the docs with a generated `llms.txt` and a Markdown twin per page: **3 of 3 solved it.**
 
-Both races are real recordings read from Netlify Database, never edited. Each shows its date, models, step count and token totals.
+Both races are real recordings read from Netlify Database (an exported snapshot is the cold-start fallback), never edited. Each shows its date, models, step count and token totals.
 
 ## 💡 The Problem & Solution
 
@@ -65,14 +65,14 @@ flowchart LR
 
 AI Gateway **is the race**. The three ants are on three providers; a single-model app cannot produce this product.
 
-- **No keys in our code.** `src/providers.mjs` builds the official OpenAI, Anthropic and Google SDK clients with no arguments; Netlify injects the keys and base URLs, so one Gateway serves all three providers.
+- **No keys in our code.** `src/providers.mjs` builds the official OpenAI, Anthropic and Google SDK clients with no key or base-URL arguments; Netlify injects the keys and base URLs, so one Gateway serves all three providers.
 - **One tool-calling interface** over the three SDKs. Every ant must call a tool each step (`search`, `open`, `follow`, `answer`).
 - **Token usage drives the cost column.** Each step stores the input and output tokens the Gateway reports; the report multiplies them by the list prices in `data/prices.json`. Cost is therefore always an **estimate** and is labelled so.
 - **Per-ant spend caps** stop a runaway agent; a capped ant is reported as `capped`, never as a model failure.
 
 ## 🗄️ How it uses Netlify Database
 
-Netlify Database is load-bearing, not storage on the side. The tables (`netlify/database/migrations/0001_init.sql`):
+Netlify Database is load-bearing, not storage on the side. The tables (`netlify/database/migrations/0001_init.sql` and `0002_live.sql`):
 
 - `pages` and `edges`: the crawl graph, with rendered word counts with and without JavaScript, Markdown-twin and `llms.txt` flags, and a `tsvector` column.
 - **The ants' search engine.** The `search(q)` tool is Postgres full-text search over `pages`.
@@ -93,12 +93,12 @@ Netlify Database is load-bearing, not storage on the side. The tables (`netlify/
 1. **Cost is estimated** (Gateway token usage × published list price), never billed.
 2. **Replay-first.** The judged path is replays of real races. Live racing ships **closed** behind a DB kill switch, a per-connection daily cap, a global daily cap and a visible demo-budget meter, because credits are shared and finite.
 3. **Two recorded races on one fixture.** "Cheapest model that solved it" is computed from those logs with every denominator shown; one solve per model does not prove a model is "good enough".
-4. **The fixture is ours** (25 pages, 4 planted traps). It was not tuned until only one model failed; in the recorded race all three failed.
+4. **The fixture is ours** (25 pages, 4 planted traps). The fixture and gold facts were committed before the first race and the pages were not touched afterwards; in the recorded race all three failed.
 5. **Grading is a string check against the gold page's facts**, not a human or model judge. "The model says it is right" never counts.
 6. **The `/llms.txt` hint is in the ants' system prompt for every race**, before and after, so the comparison is fair but the absolute solve rate is not a benchmark of unprompted agents.
-7. **Answers are graded on a 350-word window and 25 links per page**; a fact outside the window is invisible to the ant.
-8. **Markdown twins are generated from the page's JavaScript-rendered text**, which the page discloses.
-9. **Crawled pages and races are stored and shown publicly** (a data-use note is on the page); the crawler respects `robots.txt`, sends a generic user agent and fetches one page per second.
+7. **Each ant sees only a page's first 350 words and first 25 links**; a fact outside that window is invisible to it. Answers are graded by string match on the final answer.
+8. **Markdown twins are generated from the page text, using the JavaScript-rendered text where a page has none without JavaScript**; the page discloses this.
+9. **Crawled pages and races are stored and shown publicly** (a data-use note is on the page); the crawler respects `robots.txt`, sends an identifying `AntFarmBot/0.1` user agent and fetches one page per second.
 
 ## 🚀 Getting Started
 
@@ -116,7 +116,7 @@ The database schema applies from `netlify/database/migrations`.
 ## 🧪 Testing & CI
 
 ```bash
-npm test                                   # 40 tests, no network, no keys
+npm test                                   # 40 tests, no external network, no keys (13 DB tests need initdb/pg_ctl on PATH, else they skip)
 gitleaks detect --source . --log-opts="--all"
 ```
 CI (`.github/workflows/ci.yml`) runs the tests on Node 24; gitleaks runs in `.github/workflows/gitleaks.yml` with `.gitleaks.toml`. Both skip on private repositories unless the repository variable `CI_ENABLED` is `true`.
