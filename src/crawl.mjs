@@ -111,6 +111,8 @@ export async function crawl({ start, prefix = start, sitemap = null, max = 150, 
   }
   const pages = [];
   const skipped = [];
+  const redirects = [];
+  const stored = new Set();
   let blocked = 0;
   // Two requests may be in flight; starts are still paced at `rps`.
   let inflight = 0;
@@ -142,7 +144,16 @@ export async function crawl({ start, prefix = start, sitemap = null, max = 150, 
         await res.body?.cancel();
         return;
       }
-      const page = { url, path, status: res.status, ...(finalUrl !== url ? { redirectedTo: finalUrl } : {}), ...htmlToPage(await res.text(), finalUrl) };
+      if (finalUrl !== url) {
+        // A redirect (e.g. /x → /x/): store the page once, under the URL it lives at, and remember the alias so
+        // links to the old form still resolve to it in the graph.
+        redirects.push([url, finalUrl]);
+        if (stored.has(finalUrl) || !finalUrl.startsWith(prefix)) { await res.body?.cancel(); return; }
+        seen.add(finalUrl);
+      }
+      if (stored.has(finalUrl)) { await res.body?.cancel(); return; }
+      stored.add(finalUrl);
+      const page = { url: finalUrl, path: new URL(finalUrl).pathname, status: res.status, ...(finalUrl !== url ? { redirectedFrom: url } : {}), ...htmlToPage(await res.text(), finalUrl) };
       pages.push(page);
       log(`${pages.length}/${max} ${res.status} ${path} (${page.words} words)`);
       for (const l of page.links) {
@@ -154,7 +165,7 @@ export async function crawl({ start, prefix = start, sitemap = null, max = 150, 
   await Promise.all([worker(), worker(), worker()]);
   for (const p of pages) p.has_md_twin = hasMdTwin(p.url, llmsLinks);
   return {
-    start, prefix, pages, skipped,
+    start, prefix, pages, skipped, redirects,
     robots: { found: !!robotsTxt, blockedUrls: blocked },
     sitemapUrls,
     llmsTxt: !!llmsText,

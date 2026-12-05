@@ -48,7 +48,9 @@ export async function getSite(slug) {
   return rows[0] ?? null;
 }
 
-/** Replace a site's crawl with `crawl` ({ pages: [{url,path,title,status,text,words,links,text_js?,words_js?}], ... }). */
+/** Replace a site's crawl with `crawl` ({ pages: [{url,path,title,status,text,words,links,text_js?,words_js?,has_md_twin?}],
+ *  redirects?: [[from, to]], robots? }). Pages and edges go in as two batched statements (a 150-page docs crawl has
+ *  thousands of links). Links to a redirected URL, or with a query/fragment, resolve to the stored page. */
 export async function ingestSite({ slug, root_url, parent_id = null, crawl, llms_txt = false, note = null }) {
   const client = await pool().connect();
   try {
@@ -57,30 +59,45 @@ export async function ingestSite({ slug, root_url, parent_id = null, crawl, llms
     const { rows: [site] } = await client.query(
       'INSERT INTO sites (slug, root_url, parent_id, crawled_at, page_count, robots_ok, llms_txt, crawl_note) VALUES ($1,$2,$3,now(),$4,$5,$6,$7) RETURNING *',
       [slug, root_url, parent_id, crawl.pages.length, crawl.robots?.found ?? null, llms_txt, note]);
-    const ids = new Map();
-    for (const p of crawl.pages) {
-      const { rows: [r] } = await client.query(
-        `INSERT INTO pages (site_id, url, path, title, status, text_nojs, words_nojs, text_js, words_js, has_md_twin)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (site_id, url) DO NOTHING RETURNING id`,
-        [site.id, p.url, p.path, p.title ?? '', p.status, p.text ?? '', p.words ?? 0, p.text_js ?? null, p.words_js ?? null, !!p.has_md_twin]);
-      if (r) ids.set(p.url, r.id);
-    }
+    const P = crawl.pages;
+    const { rows: inserted } = await client.query(
+      `INSERT INTO pages (site_id, url, path, title, status, text_nojs, words_nojs, text_js, words_js, has_md_twin)
+       SELECT $1, * FROM unnest($2::text[], $3::text[], $4::text[], $5::int[], $6::text[], $7::int[], $8::text[], $9::int[], $10::bool[])
+       ON CONFLICT (site_id, url) DO NOTHING RETURNING id, url`,
+      [site.id, P.map((p) => p.url), P.map((p) => p.path), P.map((p) => p.title ?? ''), P.map((p) => p.status), P.map((p) => p.text ?? ''),
+        P.map((p) => p.words ?? 0), P.map((p) => p.text_js ?? null), P.map((p) => p.words_js ?? null), P.map((p) => !!p.has_md_twin)]);
+    const ids = new Map(inserted.map((r) => [r.url, r.id]));
+    const alias = new Map(crawl.redirects ?? []);
+    const resolve = (href) => {
+      let u = href;
+      try { const x = new URL(href); x.hash = ''; x.search = ''; u = x.toString(); } catch { /* keep raw */ }
+      for (const c of [href, u, alias.get(href), alias.get(u), u.replace(/index\.html$/, ''), u.endsWith('/') ? u.slice(0, -1) : u + '/']) {
+        if (c && ids.has(c)) return ids.get(c);
+      }
+      return null;
+    };
+    const src = [], dstUrl = [], dst = [], anchor = [];
     const inbound = new Set();
-    for (const p of crawl.pages) {
-      const src = ids.get(p.url);
-      if (!src) continue;
+    for (const p of P) {
+      const s = ids.get(p.url);
+      if (!s) continue;
       for (const l of p.links ?? []) {
-        const dst = ids.get(l.href) ?? ids.get(l.href.replace(/index\.html$/, '')) ?? null;
-        if (dst && dst !== src) inbound.add(dst);
-        await client.query('INSERT INTO edges (site_id, src_id, dst_url, dst_id, anchor) VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING',
-          [site.id, src, l.href, dst, l.anchor ?? '']);
+        const d = resolve(l.href);
+        if (d && d !== s) inbound.add(d);
+        src.push(s); dstUrl.push(l.href); dst.push(d); anchor.push(l.anchor ?? '');
       }
     }
-    const rootId = ids.get(root_url);
+    if (src.length) {
+      await client.query(
+        `INSERT INTO edges (site_id, src_id, dst_url, dst_id, anchor)
+         SELECT $1, * FROM unnest($2::int[], $3::text[], $4::int[], $5::text[]) ON CONFLICT DO NOTHING`,
+        [site.id, src, dstUrl, dst, anchor]);
+    }
+    const rootId = resolve(root_url);
     const orphans = [...ids.values()].filter((id) => id !== rootId && !inbound.has(id));
     if (orphans.length) await client.query('UPDATE pages SET orphan = TRUE WHERE id = ANY($1)', [orphans]);
     await client.query('COMMIT');
-    return { site, pages: ids.size, orphans: orphans.length };
+    return { site, pages: ids.size, edges: src.length, orphans: orphans.length };
   } catch (e) {
     await client.query('ROLLBACK');
     throw e;
@@ -96,6 +113,7 @@ export async function saveStep(raceId, ant, s) {
   await sql`INSERT INTO steps (race_id, ant, n, tool, arg, page_id, result_kind, note, in_tokens, out_tokens, ms)
             VALUES (${raceId}, ${ant}, ${s.n}, ${s.tool}, ${s.arg ?? ''}, ${s.page_id ?? null}, ${s.result_kind}, ${s.note ?? ''}, ${s.in_tokens ?? 0}, ${s.out_tokens ?? 0}, ${s.ms ?? 0})`;
 }
+
 // The ant row is written when the ant starts (model + provider known before step 1), then completed at the end,
 // so every persisted step can be joined to its model id even if a race dies half-way.
 export async function startAnt(raceId, a) {

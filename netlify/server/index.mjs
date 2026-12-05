@@ -111,7 +111,7 @@ export default async function handler(req, context) {
     if (path === '/api/admin/ingest') {
       const parent = body.parent_slug ? await getSite(body.parent_slug) : null;
       const r = await ingestSite({ slug: body.slug, root_url: body.root_url, parent_id: parent?.id ?? null, crawl: body.crawl, llms_txt: !!body.llms_txt, note: body.note ?? null });
-      return json({ ok: true, site: r.site.slug, id: r.site.id, pages: r.pages, orphans: r.orphans });
+      return json({ ok: true, site: r.site.slug, id: r.site.id, pages: r.pages, edges: r.edges, orphans: r.orphans });
     }
 
     if (path === '/api/admin/fix-llms') {

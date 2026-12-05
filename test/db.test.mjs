@@ -156,3 +156,28 @@ test('renameSite freezes a crawl under a new slug, fix copies included, races st
   assert.equal(await S.getSite('acme'), null);
   await S.renameSite('acme-day0', 'acme');
 });
+
+test('ingest resolves links through redirects and query strings (batched insert), so real sites have no phantom dead links', opts, async () => {
+  const o = 'https://docs.example';
+  const page = (path, links, extra = {}) => ({ url: o + path, path, title: path, status: 200, text: `page ${path} text`, words: 3, links: links.map((h) => ({ href: o + h, anchor: h })), ...extra });
+  const crawl = {
+    pages: [
+      page('/', ['/guide', '/api/?tab=js#x', '/gone']),
+      page('/guide/', ['/']),
+      page('/api/', ['/guide/']),
+      page('/old', [], {}),
+      { url: o + '/gone', path: '/gone', title: '', status: 404, text: '', words: 0, links: [] },
+    ],
+    redirects: [[o + '/guide', o + '/guide/']],
+  };
+  const r = await S.ingestSite({ slug: 'redirects', root_url: o + '/', crawl });
+  assert.equal(r.pages, 5);
+  assert.equal(r.edges, 5);
+  const edges = await S.sql`SELECT e.dst_url, p.path FROM edges e LEFT JOIN pages p ON p.id = e.dst_id WHERE e.site_id = ${r.site.id} ORDER BY e.dst_url`;
+  const m = Object.fromEntries(edges.map((e) => [e.dst_url.replace(o, ''), e.path]));
+  assert.equal(m['/guide'], '/guide/'); // via the redirect alias
+  assert.equal(m['/api/?tab=js#x'], '/api/'); // query + fragment stripped
+  assert.equal(m['/gone'], '/gone'); // a real dead link stays one (its row is the 404)
+  const orphans = await S.sql`SELECT path FROM pages WHERE site_id = ${r.site.id} AND orphan`;
+  assert.deepEqual(orphans.map((x) => x.path), ['/old']);
+});
