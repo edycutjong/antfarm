@@ -1,6 +1,6 @@
 <div align="center">
   <h1>Ant Farm 🐜</h1>
-  <p><em>AI agents now read your docs more than people do. Watch three of them try a real task, and see exactly where they die.</em></p>
+  <p><em>AI agents increasingly read your docs. Watch three of them try a real task, and see exactly where they die.</em></p>
 
   <br/>
 
@@ -93,10 +93,10 @@ Netlify Database is load-bearing, not storage on the side. The tables (`netlify/
 1. **Cost is estimated** (Gateway token usage × published list price), never billed.
 2. **Replay-first.** The judged path is replays of real races. Live racing ships **closed** behind a DB kill switch, a per-connection daily cap, a global daily cap and a visible demo-budget meter, because credits are shared and finite.
 3. **Two recorded races on one fixture.** "Cheapest model that solved it" is computed from those logs with every denominator shown; one solve per model does not prove a model is "good enough".
-4. **The fixture is ours** (25 pages, 4 planted traps). The fixture and gold facts were committed before the first race and the pages were not touched afterwards; in the recorded race all three failed.
+4. **The fixture is ours** (25 pages, 4 planted traps). The gold facts (`data/tasks.json`) have not changed since commit `47a7d87`, and the 25-page fixture was committed (`82c6866`) before the recorded race, with its pages untouched afterwards. An earlier Day-0 smoke test ran on a 10-page first version that was then extended to 25 pages. In the recorded race all three failed.
 5. **Grading is a string check against the gold page's facts**, not a human or model judge. "The model says it is right" never counts.
 6. **The `/llms.txt` hint is in the ants' system prompt for every race**, before and after, so the comparison is fair but the absolute solve rate is not a benchmark of unprompted agents.
-7. **Each ant sees only a page's first 350 words and first 25 links**; a fact outside that window is invisible to it. Answers are graded by string match on the final answer.
+7. **Each ant reads only a page's first 350 words and first 25 links** when it opens a page (search results also show a snippet of up to 25 words from anywhere in the page). Answers are graded by string match on the final answer.
 8. **Markdown twins are generated from the page text, using the JavaScript-rendered text where a page has none without JavaScript**; the page discloses this.
 9. **Crawled pages and races are stored and shown publicly** (a data-use note is on the page); the crawler respects `robots.txt`, sends an identifying `AntFarmBot/0.1` user agent and fetches one page per second.
 
@@ -111,7 +111,7 @@ git clone https://github.com/edycutjong/antfarm && cd antfarm
 npm ci
 netlify dev          # local site + functions + server; AI Gateway env vars are injected
 ```
-The database schema applies from `netlify/database/migrations`.
+Netlify applies `netlify/database/migrations` on production deploys and deploy previews. For local `netlify dev`, run `netlify database migrations apply` once.
 
 ## 🧪 Testing & CI
 
