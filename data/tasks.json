@@ -2,8 +2,21 @@
   "acme-custom-domain": {
     "site": "acme",
     "prompt": "Using the Acme Cloud docs, find out how to connect the custom domain www.example.com to an app and force HTTPS. Give the exact CLI command and the DNS record (type and target) to create.",
-    "gold_facts": ["acme domains add", "--force-https", "CNAME", "ingress.acme-cloud.example"],
-    "stale_facts": ["--https-redirect", "lb.acme-cloud.example"],
-    "note": "Graded by string match on the ant's final answer. All gold facts required; a stale (CLI 1.x) value in the answer fails it. The model's own claim of success never counts."
+    "gold_facts": [
+      "acme domains add",
+      "--force-https",
+      "CNAME",
+      "ingress.acme-cloud.example"
+    ],
+    "stale_facts": [
+      "--https-redirect",
+      "lb.acme-cloud.example"
+    ],
+    "note": "Graded by string match on the ant's final answer: all gold facts required. The facts come from the gold pages (gold_urls; the canonical page is custom-domains, which needs JavaScript; tls + changelog carry the same values in plain HTML). A stale (CLI 1.x) value is reported in the grade reason. The citation is recorded (cited a gold page or not) but does not decide the grade. The model's own claim of success never counts.",
+    "gold_urls": [
+      "/acme/networking/custom-domains",
+      "/acme/networking/tls",
+      "/acme/changelog"
+    ]
   }
 }
