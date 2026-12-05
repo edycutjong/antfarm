@@ -1,6 +1,7 @@
 // Browser smoke test of the judged path on a deployed URL: first paint replays a recorded race with no input,
 // the canvas draws, ants move, no console errors. Optional screenshots go to --shots <dir> (outside this repo).
-// usage: node scripts/smoke.mjs <url> [--shots dir] [--width 1440] [--wait 6000] [--click-fix]
+// usage: node scripts/smoke.mjs <url> [--shots dir] [--width 1440] [--wait 6000] [--click-fix] [--block-api]
+//   --block-api: the Server never answers /api/* (a cold or failing Server) → first paint must come from the snapshot
 import puppeteer from 'puppeteer-core';
 import { mkdirSync } from 'node:fs';
 
@@ -15,10 +16,15 @@ const browser = await puppeteer.launch({ executablePath: chrome, headless: true,
 const page = await browser.newPage();
 await page.setViewport({ width, height: width < 600 ? 812 : 900, deviceScaleFactor: 1 });
 const errors = [];
-page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+const blockApi = args.includes('--block-api');
+if (blockApi) {
+  await page.setRequestInterception(true);
+  page.on('request', (r) => (new URL(r.url()).pathname.startsWith('/api/') ? r.abort('connectionrefused') : r.continue()));
+}
+page.on('console', (m) => { if (m.type() === 'error' && !(blockApi && /ERR_CONNECTION_REFUSED/.test(m.text()))) errors.push(m.text()); });
 page.on('pageerror', (e) => errors.push(String(e)));
 page.on('response', (r) => { if (r.status() >= 400) errors.push(`HTTP ${r.status()} ${r.url()}`); });
-page.on('requestfailed', (r) => errors.push(`requestfailed ${r.url()} ${r.failure()?.errorText}`));
+page.on('requestfailed', (r) => { if (!(blockApi && r.url().includes('/api/'))) errors.push(`requestfailed ${r.url()} ${r.failure()?.errorText}`); });
 const t0 = Date.now();
 await page.goto(url, { waitUntil: 'domcontentloaded' });
 const shellMs = Date.now() - t0;
@@ -36,6 +42,7 @@ if (args.includes('--click-fix')) {
     await page.waitForFunction((id) => window.__antfarm.race !== id, { timeout: 20000 }, b.race);
     await new Promise((r) => setTimeout(r, wait));
     fix = await page.evaluate(() => ({ ...window.__antfarm, title: document.getElementById('race-title').textContent, headline: document.getElementById('headline').textContent }));
+    await page.evaluate(() => window.scrollTo(0, 0));
     if (shots) await page.screenshot({ path: `${shots}/fix-${width}.png` });
   } else fix = { enabled: false, note: await page.$eval('#fix-note', (n) => n.textContent) };
 }

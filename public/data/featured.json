@@ -1,1 +1,9 @@
-{"default":"2026-12-05-4add7094","snapshots":{}}
+{
+ "default": "2026-12-05-4add7094",
+ "snapshots": {
+  "2026-12-05-4add7094": "/data/replays/2026-12-05-4add7094.json",
+  "2026-12-05-ab327012": "/data/replays/2026-12-05-ab327012.json"
+ },
+ "exported_at": "2026-12-05T16:22:15.379Z",
+ "from": "GET /api/replay/:id (Netlify Database)"
+}
