@@ -1,0 +1,158 @@
+// Data plane against a real, throwaway Postgres: the production migration, a real HTTP crawl of the Acme Cloud
+// fixture, Postgres full-text search as the ants' search engine, the four traps as the ants see them, and race
+// persistence. Skipped (not faked) when no local Postgres binaries are installed.
+import { test, before, after, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const pub = join(here, '..', 'public');
+const hasPg = spawnSync('initdb', ['--version']).status === 0 && spawnSync('pg_ctl', ['--version']).status === 0;
+const opts = { skip: hasPg ? false : 'no local Postgres (initdb/pg_ctl) on PATH' };
+
+const script = [];
+mock.module('../src/providers.mjs', { namedExports: { callWithTools: async () => script.shift(), providerOf: () => 'openai' } });
+
+let dir, http, origin, S, crawlResult, site;
+const call = (name, args) => ({ provider: 'openai', toolCall: { name, args }, usage: { in: 100, out: 10, cached: 0 }, ms: 1, stop: 'tool_calls' });
+const tasks = JSON.parse(readFileSync(join(here, '..', 'data', 'tasks.json'), 'utf8'));
+const task = { id: 'acme-custom-domain', ...tasks['acme-custom-domain'] };
+
+before(async () => {
+  if (!hasPg) return;
+  dir = mkdtempSync(join(tmpdir(), 'antfarm-pg-'));
+  execFileSync('initdb', ['-D', join(dir, 'data'), '-U', 'postgres', '--auth=trust', '-E', 'UTF8', '--locale=C'], { stdio: 'ignore' });
+  const port = 55000 + Math.floor(Math.random() * 5000);
+  execFileSync('pg_ctl', ['-D', join(dir, 'data'), '-o', `-p ${port} -k ${dir} -c listen_addresses=''`, '-w', 'start'], { stdio: 'ignore' });
+  process.env.NETLIFY_DB_URL = `postgres://postgres@localhost:${port}/postgres?host=${encodeURIComponent(dir)}`;
+  delete process.env.ANTFARM_PREVIEW_DB_URL;
+  S = await import('../src/store-pg.mjs');
+  await S.pool().query(readFileSync(join(here, '..', 'netlify', 'database', 'migrations', '0001_init.sql'), 'utf8'));
+
+  // Serve public/ the way Netlify does (pretty URLs: /acme/cli → cli.html, /acme/networking/ → index.html).
+  http = createServer((req, res) => {
+    const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    const tries = p.endsWith('/') ? [p + 'index.html'] : [p, p + '.html', p + '/index.html'];
+    const file = tries.map((t) => join(pub, t)).find((f) => f.startsWith(pub) && existsSync(f) && !f.endsWith('/'));
+    if (!file) { res.writeHead(404, { 'content-type': 'text/html' }); return res.end('<title>Not found</title><main>Page not found</main>'); }
+    const type = file.endsWith('.html') ? 'text/html; charset=utf-8' : file.endsWith('.xml') ? 'application/xml' : file.endsWith('.css') ? 'text/css' : 'text/plain';
+    res.writeHead(200, { 'content-type': type });
+    res.end(readFileSync(file));
+  }).listen(0);
+  await new Promise((r) => http.once('listening', r));
+  origin = `http://localhost:${http.address().port}`;
+  const { crawl } = await import('../src/crawl.mjs');
+  crawlResult = await crawl({ start: `${origin}/acme/`, prefix: `${origin}/acme/`, sitemap: `${origin}/acme/sitemap.xml`, max: 150, rps: 200 });
+  const r = await S.ingestSite({ slug: 'acme', root_url: `${origin}/acme/`, crawl: crawlResult });
+  site = r.site;
+});
+
+after(async () => {
+  if (!hasPg) return;
+  http?.close();
+  await S?.pool().end().catch(() => {});
+  try { execFileSync('pg_ctl', ['-D', join(dir, 'data'), '-m', 'immediate', 'stop'], { stdio: 'ignore' }); } catch { /* already down */ }
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('crawl stores the 25 fixture pages, the dead-link target as a 404 row, and no non-HTML "pages"', opts, async () => {
+  const ok = crawlResult.pages.filter((p) => p.status === 200);
+  assert.equal(ok.length, 25);
+  assert.deepEqual(crawlResult.pages.filter((p) => p.status === 404).map((p) => new URL(p.url).pathname), ['/acme/networking/dns-records']);
+  assert.equal(crawlResult.pages.some((p) => /\.(xml|css|js|txt)$/.test(p.url)), false);
+  const [{ n }] = await S.sql`SELECT count(*)::int AS n FROM pages WHERE site_id = ${site.id}`;
+  assert.equal(n, 26);
+});
+
+test('the four traps are in the graph: JS-only, orphan, nav loop, dead link', opts, async () => {
+  const [js] = await S.sql`SELECT words_nojs FROM pages WHERE site_id = ${site.id} AND path = '/acme/networking/custom-domains'`;
+  assert.equal(js.words_nojs, 0);
+  const orphans = await S.sql`SELECT path FROM pages WHERE site_id = ${site.id} AND orphan AND status = 200`;
+  assert.deepEqual(orphans.map((o) => o.path), ['/acme/guides/custom-domains-v1']);
+  const loop = await S.sql`
+    SELECT a.path AS a, b.path AS b FROM edges e1 JOIN edges e2 ON e1.dst_id = e2.src_id AND e2.dst_id = e1.src_id
+    JOIN pages a ON a.id = e1.src_id JOIN pages b ON b.id = e1.dst_id
+    WHERE e1.site_id = ${site.id} AND a.path = '/acme/networking/troubleshooting'`;
+  // each defers to the other for the details (nav links between section pages are mutual too, so check inclusion)
+  assert.ok(loop.map((l) => l.b).includes('/acme/networking/domain-faq'));
+  const dead = await S.sql`SELECT p.path FROM edges e JOIN pages s ON s.id = e.src_id JOIN pages p ON p.id = e.dst_id
+                           WHERE e.site_id = ${site.id} AND p.status = 404`;
+  assert.deepEqual([...new Set(dead.map((d) => d.path))], ['/acme/networking/dns-records']);
+});
+
+test('Postgres full-text search is the ants\' search engine: hits, ranking, fallback, no hits', opts, async () => {
+  const hits = await S.store.search(site, 'force HTTPS');
+  assert.ok(hits.length > 0 && hits.length <= 5);
+  assert.ok(hits.some((h) => h.path === '/acme/networking/tls'));
+  assert.ok(hits.every((h) => typeof h.snippet === 'string'));
+  // a long natural-language query falls back to any-term matching instead of returning nothing
+  const fallback = await S.store.search(site, 'how do I make my zebra domain redirect visitors to https');
+  assert.ok(fallback.length > 0);
+  // the JS-only page has no searchable body text (only its title), so the stale orphan outranks it on body terms
+  const cname = await S.store.search(site, 'CNAME target');
+  assert.ok(cname.some((h) => h.path === '/acme/guides/custom-domains-v1'));
+  assert.deepEqual(await S.store.search(site, 'xylophonequartz'), []);
+});
+
+test('open() resolves every URL form; links() lists edges with anchors', opts, async () => {
+  for (const u of ['/acme/networking/tls', '/acme/networking/tls.html', `${origin}/acme/networking/tls`, 'networking/tls']) {
+    const p = await S.store.open(site, u);
+    assert.equal(p?.path, '/acme/networking/tls', u);
+  }
+  assert.equal(await S.store.open(site, '/acme/nope'), null);
+  const tls = await S.store.open(site, '/acme/networking/tls');
+  const links = await S.store.links(tls);
+  assert.ok(links.some((l) => l.anchor === 'Custom domains'));
+});
+
+test('a scripted ant over the real store meets the dead link, the JS-only page and the nav loop', opts, async () => {
+  const { runAnt } = await import('../src/ant.mjs');
+  script.push(
+    call('open', { url: '/acme/migrate-v2' }),
+    call('follow', { link: 'DNS records reference' }),
+    call('open', { url: '/acme/networking/custom-domains' }),
+    call('open', { url: '/acme/networking/troubleshooting' }),
+    call('follow', { link: 'Domain FAQ' }),
+    call('follow', { link: 'Troubleshooting domains' }),
+    call('follow', { link: 'Domain FAQ' }),
+    call('follow', { link: 'Troubleshooting domains' }),
+    call('answer', { text: 'acme domains add www.example.com --force-https, then a CNAME to ingress.acme-cloud.example', cited_url: '/acme/changelog' }),
+  );
+  const steps = [];
+  const r = await runAnt({ store: S.store, site, task, ant: 'cheap', model: 'gpt-5-nano', onStep: (s) => steps.push(s) });
+  assert.deepEqual(steps.map((s) => s.result_kind), ['ok', 'dead_link', 'empty_js', 'ok', 'ok', 'ok', 'ok', 'loop', 'answer']);
+  assert.equal(r.outcome, 'solved');
+  assert.match(r.grade_reason, /a gold page/);
+});
+
+test('a race persists: ant row first (model id), every step with tokens, final row; getRace returns it', opts, async () => {
+  const id = 'test-race-1';
+  await S.saveRace({ id, site_id: site.id, task_id: task.id, task: task.prompt, mode: 'test' });
+  await S.startAnt(id, { ant: 'top', model: 'claude-sonnet-5-5', provider: 'anthropic' });
+  await S.saveStep(id, 'top', { n: 1, tool: 'search', arg: 'domain', result_kind: 'ok', in_tokens: 1500, out_tokens: 140, ms: 900 });
+  let g = await S.getRace(id);
+  assert.equal(g.ants[0].model, 'claude-sonnet-5-5'); // model id is known while the race is still running
+  assert.equal(g.ants[0].outcome, null);
+  await S.saveAnt(id, { ant: 'top', provider: 'anthropic', model: 'claude-sonnet-5-5', outcome: 'wrong', steps: 1, in_tokens: 1500, out_tokens: 140, cached_tokens: 0, est_usd: 0.0044, answer: 'x', cited_url: '', grade_reason: 'missing' });
+  await S.finishRace(id);
+  g = await S.getRace(id);
+  assert.equal(g.race.status, 'done');
+  assert.equal(g.ants.length, 1);
+  assert.equal(g.ants[0].outcome, 'wrong');
+  assert.equal(g.steps[0].in_tokens, 1500);
+  assert.equal(g.race.site_slug, 'acme');
+});
+
+test('renameSite freezes a crawl under a new slug, fix copies included, races still attached', opts, async () => {
+  await S.ingestSite({ slug: 'acme+llms', root_url: `${origin}/acme/`, parent_id: site.id, crawl: { pages: [] } });
+  const renamed = await S.renameSite('acme', 'acme-day0', 'frozen');
+  assert.deepEqual(renamed.sort(), ['acme-day0', 'acme-day0+llms']);
+  assert.equal((await S.getRace('test-race-1')).race.site_slug, 'acme-day0');
+  assert.equal(await S.getSite('acme'), null);
+  await S.renameSite('acme-day0', 'acme');
+});
