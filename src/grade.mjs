@@ -22,5 +22,6 @@ export function grade(task, answer, citedUrl = '') {
   const gold = citesGold(task, citedUrl);
   const cite = `cited ${citedUrl || '(none)'}${task.gold_urls?.length ? (gold ? ' (a gold page)' : ' (not a gold page)') : ''}`;
   if (!missing.length) return { solved: true, cited_gold: gold, reason: `all ${task.gold_facts.length} facts present${stale.length ? `; also mentions outdated ${stale.join(', ')}` : ''}; ${cite}` };
-  return { solved: false, cited_gold: gold, reason: `missing ${missing.join(', ')}${stale.length ? `; gave outdated ${stale.join(', ')}` : ''}; ${cite}` };
+  // "mentions": a string match cannot tell an answer that gives an old value from one that warns against it.
+  return { solved: false, cited_gold: gold, reason: `missing ${missing.join(', ')}${stale.length ? `; mentions outdated ${stale.join(', ')}` : ''}; ${cite}` };
 }
