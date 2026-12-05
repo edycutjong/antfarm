@@ -27,6 +27,12 @@
 <link rel="manifest" href="/site.webmanifest">
 <link rel="preload" href="/fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/martian-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face { font-family: "Bricolage Grotesque"; font-style: normal; font-weight: 200 800; font-stretch: 75% 100%; font-display: swap;
+  src: url(/fonts/bricolage-grotesque-latin.woff2) format("woff2"); }
+@font-face { font-family: "Martian Mono"; font-style: normal; font-weight: 100 800; font-stretch: 75% 112.5%; font-display: swap;
+  src: url(/fonts/martian-mono-latin.woff2) format("woff2"); }
+</style>
 <link rel="stylesheet" href="/app.css">
 <link rel="modulepreload" href="/js/app.js">
 <link rel="preload" href="/data/featured.json" as="fetch" crossorigin>
@@ -98,7 +104,7 @@
   </section>
 
   <section class="report" id="report" aria-labelledby="report-title">
-    <p class="kicker">The report your docs team gets</p>
+    <p class="kicker">The report a docs team gets</p>
     <h2 id="report-title">Agent Experience (AX) report</h2>
     <p class="headline" id="headline"></p>
     <div class="delta" id="delta" hidden></div>
@@ -158,7 +164,7 @@
   <details class="datause" id="data-use">
     <summary><h2 id="du-title">Data use</h2></summary>
     <ul>
-      <li><b>Stored:</b> for each crawled page its URL, title, word count, links and extracted text. The ants' search and open tools read that text. The app never serves the stored text of a crawled page; what is public is what the ants did with it: their queries, the pages they opened and their answers, which can quote a page. The one generated file it serves is the llms.txt of the Acme Cloud fix copy (<a href="/api/fix/acme/llms.txt">/api/fix/acme/llms.txt</a>), made from Acme's own test pages. The Acme Cloud pages are public at <a href="/acme/">/acme/</a>, and docs.netlify.com's at their own addresses. The stored sites are the Acme Cloud test site (plus a generated copy of it with llms.txt and Markdown twins) and docs.netlify.com.</li>
+      <li><b>Stored:</b> for each crawled page its URL, title, word count, links and extracted text. The ants' search and open tools read that text. The app never serves visitors the stored text of a crawled page (only the token-gated admin endpoints that seed the database can read it); what is public is what the ants did with it: their queries, the pages they opened and their answers, which can quote a page. The one generated file it serves is the llms.txt of the Acme Cloud fix copy (<a href="/api/fix/acme/llms.txt">/api/fix/acme/llms.txt</a>), made from Acme's own test pages. The Acme Cloud pages are public at <a href="/acme/">/acme/</a>, and docs.netlify.com's at their own addresses. The stored sites are the Acme Cloud test site (plus a generated copy of it with llms.txt and Markdown twins) and docs.netlify.com.</li>
       <li><b>Shown publicly:</b> page paths, titles and the link graph, every step each ant took with its token counts, and each ant's final answer, on this page and through <a href="/api/replay/2026-12-05-4add7094">/api/replay/&lt;race id&gt;</a> (<a href="/api/replays">/api/replays</a> lists the races).</li>
       <li><b>How pages were crawled:</b> robots.txt is read first. The crawler checks each URL it queues, llms.txt and the sitemap included, against it before requesting it, if robots.txt cannot be reached (a network or server error) it crawls nothing, and a 4xx answer such as 404 means no rules (a redirect is followed where the server sends it). The Crawl line on each replay reports what the crawl recorded about robots.txt. An identifying user agent (<code>AntFarmBot/0.1</code>, with a link back to this page), one page request per second, 150 pages at most. To measure which text needs JavaScript, each page is also loaded once in a headless browser, one page per second; that load fetches the page's own scripts and files as a browser would, under a browser user agent with the same AntFarmBot/0.1 suffix. A page that answers with an error, a bot-wall 403 included, is stored with that status and shows as a dead end. Nothing is worked around.</li>
       <li><b>Visitors:</b> no accounts, no cookies. A live race stores only a keyed hash of your connection address (never the address itself), used to count live races per day, and is deleted once it is older than 30 days (at the next budget check).</li>

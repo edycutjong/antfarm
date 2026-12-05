@@ -87,7 +87,7 @@ export class Stage {
     g.clearRect(0, 0, this.w, this.h);
     this.sand(g);
     const E = this.graph.edges.length;
-    g.strokeStyle = `rgba(234,220,191,${Math.max(0.025, Math.min(0.12, 1 / Math.sqrt(E + 1)))})`;
+    g.strokeStyle = `rgba(234,220,191,${Math.max(0.02, Math.min(0.09, 0.7 / Math.sqrt(E + 1)))})`;
     g.lineWidth = 1;
     g.beginPath();
     for (const [a, b] of this.graph.edges) {
@@ -122,10 +122,21 @@ export class Stage {
     for (const e of this.tl?.events ?? []) { if (e.node != null) touched.add(e.node); if (e.cited != null) touched.add(e.cited); }
     const narrow = this.w < 560;
     const dots = this.nodes.map((n) => ({ x: this.X(n.x) - n.r - 1, y: this.Y(n.y) - n.r - 1, w: 2 * n.r + 2, h: 2 * n.r + 2 }));
+    g.font = '600 10.5px "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif';
+    const seen = new Set();
+    for (const e of this.tl?.events ?? []) {
+      if (!DEAD[e.kind]) continue;
+      const key = e.node ?? 'ghost:' + e.ghost; if (seen.has(key)) continue; seen.add(key);
+      const p = this.at(e.node, e.ghost); if (!p) continue;
+      const tw = g.measureText((e.ghost ? `${e.ghost}: ` : '') + deadWhy(e)).width + 40;
+      dots.push({ x: p.x - tw / 2, y: p.y - 26, w: tw, h: 18 });
+    }
     const rank = (n) => (n.id === this.pos.root ? 0 : touched.has(n.id) ? 1 : n.kind === 'llms' ? 1 : 2);
     const queue = this.nodes.filter((n) => n.kind !== 'twin').sort((a, b) => rank(a) - rank(b) || b.r - a.r);
     const clash = (r) => [...this.labelRects, ...dots].some((o) => r.x < o.x + o.w && r.x + r.w > o.x && r.y < o.y + o.h && r.y + r.h > o.y);
+    let llmsNamed = false;
     for (const n of queue) {
+      if (n.kind === 'llms') { if (llmsNamed) continue; llmsNamed = true; }
       const must = rank(n) < 2;
       if (narrow && !must) continue;
       const x = this.X(n.x), y = this.Y(n.y);
@@ -150,8 +161,8 @@ export class Stage {
       g.beginPath(); g.moveTo(0, h);
       for (let x = 0; x <= w; x += 16) g.lineTo(x, y0 + Math.sin(x / w * Math.PI * fq + ph) * amp);
       g.lineTo(w, h); g.closePath();
-      g.fillStyle = `rgba(${i % 2 ? '244,193,82' : '160,120,60'},${0.018 + rnd() * 0.016})`; g.fill();
-      g.strokeStyle = 'rgba(244,193,82,.05)'; g.lineWidth = 1; g.beginPath();
+      g.fillStyle = `rgba(${i % 2 ? '244,193,82' : '160,120,60'},${0.024 + rnd() * 0.02})`; g.fill();
+      g.strokeStyle = 'rgba(244,193,82,.075)'; g.lineWidth = 1; g.beginPath();
       for (let x = 0; x <= w; x += 16) g[x ? 'lineTo' : 'moveTo'](x, y0 + Math.sin(x / w * Math.PI * fq + ph) * amp);
       g.stroke();
     }
@@ -214,6 +225,7 @@ export class Stage {
         const twin = e.kind === 'empty_js' && this.twinned.has(e.node) ? ' · .md twin added' : '';
         const why = narrow ? (e.kind === 'dead_link' ? (deadWhy(e).split(':')[0]) : SHORT[e.kind]) : deadWhy(e);
         mark(e.node ?? 'ghost:' + e.ghost, e, e.ant, (e.ghost ? `${e.ghost}: ${why}` : why) + (narrow ? '' : twin));
+        if (twin || (e.kind === 'empty_js' && this.twinned.has(e.node))) dead.get(e.node ?? 'ghost:' + e.ghost).eased = true;
       } else if (e.tool === 'answer' && e.cited != null && this.stale.has(e.cited) && this.outcomes[e.ant] && !this.outcomes[e.ant].solved) {
         mark(e.cited, { ...e, node: e.cited }, e.ant, narrow ? 'outdated page' : 'outdated page: old values copied');
       }
@@ -227,7 +239,7 @@ export class Stage {
       g.fillStyle = grd; g.beginPath(); g.arc(p.x, p.y, r + 8, 0, Math.PI * 2); g.fill();
       g.strokeStyle = RED; g.lineWidth = 1.6; g.beginPath(); g.arc(p.x, p.y, 7, 0, Math.PI * 2); g.stroke(); g.lineWidth = 1;
     }
-    for (const [, d] of dead) { const p = this.at(d.e.node, d.e.ghost); if (p) this.tag(g, p.x, p.y - 16, d.text, RED, '#1a0606', d.ants, false, 'center', -1, true); }
+    for (const [, d] of dead) { const p = this.at(d.e.node, d.e.ghost); if (p) this.tag(g, p.x, p.y - 16, d.text, d.eased ? '#ff8a80' : RED, '#1a0606', d.ants, !!d.eased, 'center', -1, true); }
 
     // trails (a pheromone line: faint thread + dots, fading with age), then the ants on top
     const drawn = ants.map((ant) => ({ ant, ...this.antAt(ant, vt) }));

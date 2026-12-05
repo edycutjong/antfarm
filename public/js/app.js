@@ -263,7 +263,7 @@ function showVerdict() {
   const nw = (t) => el('span', { class: 'nw' }, t);
   const btn = (label, cls, fn) => { const b = el('button', { type: 'button', class: cls }, label); b.addEventListener('click', fn); return b; };
   if (after && !isAfter) {
-    v.replaceChildren(close, row, big, el('p', { class: 'v-sub' }, nw(`${fmtInt(cur.totals.steps)} steps`), ' · ', nw(`${fmtInt(totTok(cur))} tokens`), ' · ', nw(`${fmtUsd(cur.totals.est_usd)} est.`), ' · ', nw('on the docs as they are')),
+    v.replaceChildren(close, row, big, el('p', { class: 'v-sub' }, nw(`${fmtInt(cur.totals.steps)} steps`), ' · ', nw(`${fmtInt(totTok(cur))} tokens`), ' · ', nw(`${fmtUsd(cur.totals.est_usd)} est.`), el('br'), nw('on the docs as they are')),
       btn('Replay it on the fixed docs →', 'primary', () => goPair('after')),
       el('p', { class: 'v-small' }, 'A recorded re-race: the same three models and task, on a copy with a Markdown twin of every page and an llms.txt.'));
   } else if (after && isAfter) {
@@ -303,7 +303,7 @@ function renderReport() {
     : [`${solvedOf(pr.cur)} of ${pr.cur?.lines?.length ?? 0} models solved it.`]));
   renderDelta(pr);
   $('cheapest').replaceChildren(...(cg
-    ? ['Cheapest model that solved it: ', el('b', {}, cg.model), ` (${variantName(cg.site)})`, el('small', {}, `${cg.hops} hops for ${fmtUsd(cg.est_usd)} est., the cheapest solved run. ${recordLine(rep, cg)} One task and a handful of runs: a lead, not a verdict.`)]
+    ? ['Cheapest model that solved it: ', el('b', {}, cg.model), ` (${variantName(cg.site)}${(() => { const r = (rep.record ?? []).find((x) => x.model === cg.model && x.site === cg.site); return r ? ` · solved ${r.solved} of ${r.runs} recorded run${r.runs === 1 ? '' : 's'}` : ''; })()})`, el('small', {}, `${cg.hops} hops for ${fmtUsd(cg.est_usd)} est., the cheapest solved run. ${recordLine(rep, cg)} One task and a handful of runs: a lead, not a verdict.`)]
     : ['Cheapest model that solved it: ', el('span', { class: 'none' }, 'none of the three'), el('small', {}, `No ant solved this task in the recorded ${rep.races.length > 1 ? 'races' : 'race'}. It fills in only when an ant actually solves the task.`)]));
 
   // runs table: one race, or before → after when the pair exists
@@ -410,7 +410,7 @@ function renderDelta(pr) {
       const m = max ?? Math.max(b, a, 1e-9), w = (v) => `${Math.max(v ? 3 : 0, (v / m) * 100).toFixed(1)}%`;
       const ch = k === 'Solved' ? '' : `${String(pct(b, a)).replace('-', '−')} %`;
       return el('div', { class: 'd-row' }, el('span', { class: 'd-k' }, k),
-        el('div', { class: 'd-bars' }, el('i', { class: 'b', style: `--w:${w(b)}` }, el('em', {}, f(b))), el('i', { class: 'a', style: `--w:${w(a)}` }, el('em', {}, f(a)))),
+        el('div', { class: 'd-bars' }, el('i', { class: 'b' + (b ? '' : ' zero'), style: `--w:${w(b)}` }, el('em', {}, f(b))), el('i', { class: 'a', style: `--w:${w(a)}` }, el('em', {}, f(a)))),
         el('span', { class: 'd-v' }, ch));
     }));
   box.hidden = false;
