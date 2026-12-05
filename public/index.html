@@ -3,21 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Ant Farm: watch AI agents try your docs</title>
-<meta name="description" content="A work tool for docs teams: three AI agents try one task on your docs through Netlify AI Gateway. See where each one gets lost, and the fixes, ranked.">
-<meta name="theme-color" content="#0f0d0a">
+<title>Ant Farm: see where AI agents get lost in docs</title>
+<meta name="description" content="A work tool for docs teams: three AI agents try one task on a docs site through Netlify AI Gateway. See where each one gets lost, and the fixes, ranked.">
+<meta name="theme-color" content="#0d0b08">
+<meta name="author" content="edycutjong">
 <link rel="canonical" href="https://antfarm-ax.netlify.app/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Ant Farm">
 <meta property="og:url" content="https://antfarm-ax.netlify.app/">
-<meta property="og:title" content="Ant Farm: watch AI agents try your docs">
+<meta property="og:title" content="Ant Farm: see where AI agents get lost in docs">
 <meta property="og:description" content="Three AI agents race one docs task through Netlify AI Gateway: 0 of 3 solved it; with Markdown twins + llms.txt, 3 of 3.">
 <meta property="og:image" content="https://antfarm-ax.netlify.app/og.png?v=1">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Ant Farm: three AI agents walk a docs site drawn as a graph; dead ends glow red. 0 of 3 solved the task, 3 of 3 after the fix.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Ant Farm: watch AI agents try your docs">
+<meta name="twitter:title" content="Ant Farm: see where AI agents get lost in docs">
 <meta name="twitter:description" content="Three AI agents race one docs task through Netlify AI Gateway: 0 of 3 solved it; with Markdown twins + llms.txt, 3 of 3.">
 <meta name="twitter:image" content="https://antfarm-ax.netlify.app/og.png?v=1">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -52,17 +53,15 @@
         <p class="site" id="site"></p>
         <p class="task" id="task"></p>
       </div>
-      <div class="variant" id="variant" role="group" aria-label="Which docs" hidden>
+      <div class="variant" id="variant" role="group" aria-label="Which docs" data-pending>
         <button type="button" data-role="before" aria-pressed="true">Docs as they are</button>
         <button type="button" data-role="after" aria-pressed="false">With Markdown twins + llms.txt</button>
       </div>
     </div>
-    <dl class="meta" id="meta" aria-live="polite"></dl>
-
     <div class="arena">
       <div class="stage-col">
       <div class="stage-wrap">
-        <canvas id="stage" tabindex="0" role="img" aria-label="The docs site as a graph of pages. Three ants, one per AI model, walk it; dead ends glow red; an ant that answers wrongly dies where it stopped, one that solves the task turns green. Left and Right arrows step through the race; the full step list is below."></canvas>
+        <canvas id="stage" tabindex="0" role="img" aria-label="The docs site as a graph of pages. Three ants, one per AI model, walk it; dead ends glow red; an ant that does not solve the task (graded against the task's facts, not its own claim) dies where it stopped; one that solves it turns green. Left and Right arrows step through the race; the full step list is below."></canvas>
         <div id="tip" class="tip" hidden></div>
         <p class="stage-status" id="stage-status" role="status">Loading the recorded race…</p>
         <div class="verdict" id="verdict" role="status" aria-live="polite" hidden></div>
@@ -90,6 +89,7 @@
       </div>
       <aside class="ants" id="ants" aria-label="The three ants"></aside>
     </div>
+    <dl class="meta" id="meta" aria-live="polite"></dl>
 
     <div class="actions">
       <button type="button" id="fix" class="primary" disabled>Replay the race on the fixed docs</button>
@@ -101,6 +101,7 @@
     <p class="kicker">The report your docs team gets</p>
     <h2 id="report-title">Agent Experience (AX) report</h2>
     <p class="headline" id="headline"></p>
+    <div class="delta" id="delta" hidden></div>
     <p class="cheapest" id="cheapest"></p>
     <div class="report-grid">
       <div>
@@ -108,13 +109,13 @@
         <div class="table-wrap"><table id="runs"></table></div>
       </div>
       <div>
-        <h3 class="with-action">Top fixes, ranked by ant deaths <button type="button" id="copy-fixes" class="ghost">Copy as a Markdown checklist</button></h3>
+        <h3 class="with-action"><span>Top fixes, ranked by ant deaths</span> <button type="button" id="copy-fixes" class="ghost">Copy as a Markdown checklist</button></h3>
         <ol class="fixes" id="fixes"></ol>
         <p class="small">An ant death = an ant run that met this dead end (or copied this page's outdated values) and then failed the task. Counted over the races shown (before and after combined); ties go to the fix more runs met.</p>
       </div>
     </div>
     <div class="fixfile" id="fixfile" hidden>
-      <h3 class="with-action">The fix, as a file you can ship: <code>/llms.txt</code> <button type="button" id="copy-llms" class="ghost">Copy llms.txt</button></h3>
+      <h3 class="with-action"><span>The fix, as a file you can ship: <code>/llms.txt</code></span> <button type="button" id="copy-llms" class="ghost">Copy llms.txt</button></h3>
       <p class="small" id="llms-note"></p>
       <pre class="llms" id="llms" tabindex="0" aria-label="The generated llms.txt"></pre>
     </div>

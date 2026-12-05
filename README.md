@@ -98,7 +98,7 @@ Netlify Database is load-bearing, not storage on the side. The tables (`netlify/
 6. **The `/llms.txt` hint is in the ants' system prompt for every race**, before and after, so the comparison is fair but the absolute solve rate is not a benchmark of unprompted agents.
 7. **Each ant reads only a page's first 350 words and first 25 links** when it opens a page (search results also show a snippet of up to 25 words from anywhere in the page). Answers are graded by string match on the final answer.
 8. **Markdown twins are generated from the page text, using the JavaScript-rendered text where a page has none without JavaScript**; the page discloses this.
-9. **Crawled pages and races are stored and shown publicly** (a data-use note is on the page); the crawler respects `robots.txt`, sends an identifying `AntFarmBot/0.1` user agent and fetches one page per second.
+9. **Crawled pages are stored; races (steps, answers) are shown publicly.** The app serves no stored page text except the generated llms.txt of the Acme Cloud fix copy (`/api/fix/acme/llms.txt`, shown under the AX report with a Copy button). A data-use note is on the page; the crawler respects `robots.txt`, sends an identifying `AntFarmBot/0.1` user agent and fetches one page per second.
 
 ## 🚀 Getting Started
 

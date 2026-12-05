@@ -66,7 +66,7 @@ export class Stage {
     const padX = narrow ? 30 : 56, top = narrow ? 34 : 44, bottom = narrow ? 70 : 84;
     const s = Math.min((this.w - padX * 2) / Math.max(1, maxX - minX), (this.h - top - bottom) / Math.max(1, maxY - minY), 3.2);
     this.s = s;
-    this.antScale = Math.max(0.85, Math.min(1.45, Math.min(this.w, this.h * 1.6) / 640));
+    this.antScale = Math.max(1.05, Math.min(1.9, Math.min(this.w, this.h * 1.6) / 500));
     this.ox = (this.w - (maxX - minX) * s) / 2 - minX * s;
     this.oy = top + (this.h - top - bottom - (maxY - minY) * s) / 2 - minY * s;
   }
@@ -136,7 +136,7 @@ export class Stage {
       const spot = spots.find((r) => !clash(r)) ?? (must && (!narrow || n.id === this.pos.root) ? spots[0] : null);
       if (!spot) continue;
       g.fillStyle = n.kind === 'llms' ? GREEN : must ? 'rgba(234,220,191,.82)' : 'rgba(234,220,191,.5)';
-      g.textAlign = 'left'; g.fillText(n.name, spot.x, spot.y + 9);
+      g.textAlign = 'left'; g.lineJoin = 'round'; g.lineWidth = 3; g.strokeStyle = 'rgba(17,14,9,.92)'; g.strokeText(n.name, spot.x, spot.y + 9); g.fillText(n.name, spot.x, spot.y + 9);
       this.labelRects.push({ ...spot, must });
     }
   }
@@ -150,7 +150,10 @@ export class Stage {
       g.beginPath(); g.moveTo(0, h);
       for (let x = 0; x <= w; x += 16) g.lineTo(x, y0 + Math.sin(x / w * Math.PI * fq + ph) * amp);
       g.lineTo(w, h); g.closePath();
-      g.fillStyle = `rgba(${i % 2 ? '244,193,82' : '160,120,60'},${0.012 + rnd() * 0.012})`; g.fill();
+      g.fillStyle = `rgba(${i % 2 ? '244,193,82' : '160,120,60'},${0.018 + rnd() * 0.016})`; g.fill();
+      g.strokeStyle = 'rgba(244,193,82,.05)'; g.lineWidth = 1; g.beginPath();
+      for (let x = 0; x <= w; x += 16) g[x ? 'lineTo' : 'moveTo'](x, y0 + Math.sin(x / w * Math.PI * fq + ph) * amp);
+      g.stroke();
     }
     const n = Math.round((w * h) / 1400);
     for (let i = 0; i < n; i++) { g.fillStyle = `rgba(234,220,191,${0.03 + rnd() * 0.05})`; g.fillRect(rnd() * w, rnd() * h, 1, 1); }
@@ -242,10 +245,6 @@ export class Stage {
       g.setLineDash([]); g.globalAlpha = 1; g.lineWidth = 1;
     }
     g.lineCap = 'butt';
-    // a finished ant sinks below the moving ones
-    const order = (d) => (this.antState(d.ant, vt, d.moving).kind === 'dead' ? 0 : 1);
-    for (const d of drawn.sort((p, q) => order(p) - order(q))) this.drawAnt(g, d.cur.x, d.cur.y, d.heading, COLORS[d.ant] ?? SAND, this.antState(d.ant, vt, d.moving), vt);
-
     // answers: one chip per page and result, with a dot per ant (graded outcome, never the model's own claim)
     const flags = new Map();
     for (const e of evs) {
@@ -261,6 +260,10 @@ export class Stage {
       const lab = narrow ? (ok ? 'solved' : f.out.label.replace(/^missing (\d+) of (\d+) facts$/, '$1/$2 facts missing')) : f.out.label;
       this.tag(g, p.x + 12, p.y + 6, `${ok ? '✓' : '✕'} ${lab}`, ok ? GREEN : COLORS[f.ants[0]], '#0d0b08', f.ants, true, 'left', 1, 'all');
     }
+    // the ants, on top of every tag; a finished ant sinks below the moving ones
+    const order = (d) => (this.antState(d.ant, vt, d.moving).kind === 'dead' ? 0 : 1);
+    for (const d of drawn.sort((p, q) => order(p) - order(q))) this.drawAnt(g, d.cur.x, d.cur.y, d.heading, COLORS[d.ant] ?? SAND, this.antState(d.ant, vt, d.moving), vt);
+
     if (this.hover) { const p = this.at(this.hover.id); g.strokeStyle = SAND; g.beginPath(); g.arc(p.x, p.y, this.hover.r + 4, 0, Math.PI * 2); g.stroke(); }
   }
 
@@ -300,7 +303,14 @@ export class Stage {
     g.lineCap = 'round'; g.lineJoin = 'round';
     // legs: [hip x, knee, foot] per pair; tripod gait = front+back on one side swing with the middle on the other
     const legs = [[1.6, [3.4, 3.4], [6.2, 6.0]], [0.4, [0.8, 3.9], [0.4, 7.2]], [-0.8, [-2.0, 3.6], [-5.2, 6.4]]];
-    g.strokeStyle = st.kind === 'dead' ? '#ff8a80' : body; g.lineWidth = 1.05;
+    const legPath = (side, hx, kx, ky, fx, fy, ph) => {
+      g.beginPath();
+      if (curl) { const c = curl; g.moveTo(hx, 0); g.quadraticCurveTo(hx + (kx - hx) * (1 - c * 0.4), side * (ky * (1 - c * 0.35)), hx + (fx - hx) * (1 - c * 0.75), side * fy * (1 - c * 0.62)); }
+      else { g.moveTo(hx, 0); g.lineTo(kx + ph * 0.9, side * ky); g.lineTo(fx + ph * 2.2, side * fy); }
+    };
+    g.strokeStyle = 'rgba(8,6,4,.8)'; g.lineWidth = 2.4;
+    for (const side of [-1, 1]) legs.forEach(([hx, [kx, ky], [fx, fy]], i) => { legPath(side, hx, kx, ky, fx, fy, ((i % 2 === 0) === (side === 1) ? 1 : -1) * legSwing); g.stroke(); });
+    g.strokeStyle = st.kind === 'dead' ? '#ff8a80' : body; g.lineWidth = 1.15;
     for (const side of [-1, 1]) legs.forEach(([hx, [kx, ky], [fx, fy]], i) => {
       const ph = ((i % 2 === 0) === (side === 1) ? 1 : -1) * legSwing;
       g.beginPath();
@@ -316,8 +326,10 @@ export class Stage {
       const w = side * ant, droop = curl * 1.8;
       g.beginPath(); g.moveTo(5.6, side * 0.8); g.lineTo(8.2 - droop, side * (2.4 + droop * 0.6) + w); g.lineTo(10.8 - droop * 2, side * (1.6 + droop) + w * 1.6); g.stroke();
     }
-    g.shadowColor = glow; g.shadowBlur = st.kind === 'dead' ? 6 : 10; g.fillStyle = body;
     const segs = [[-5.4, 4.4, 3.2], [-2.0, 0.9, 0.8], [0.6, 2.6, 1.7], [4.6, 2.2, 2.0]];
+    g.fillStyle = 'rgba(8,6,4,.85)';
+    for (const [cx, rx, ry] of segs) { g.beginPath(); g.ellipse(cx, 0, rx + 0.9, ry + 0.9, 0, 0, Math.PI * 2); g.fill(); }
+    g.shadowColor = glow; g.shadowBlur = st.kind === 'dead' ? 6 : 12; g.fillStyle = body;
     for (const [cx, rx, ry] of segs) { g.beginPath(); g.ellipse(cx, 0, rx, ry, 0, 0, Math.PI * 2); g.fill(); }
     if (st.kind === 'dead') { g.shadowBlur = 0; g.strokeStyle = '#ff8a80'; g.lineWidth = 0.7; for (const [cx, rx, ry] of segs) { g.beginPath(); g.ellipse(cx, 0, rx, ry, 0, 0, Math.PI * 2); g.stroke(); } }
     g.shadowBlur = 0;
