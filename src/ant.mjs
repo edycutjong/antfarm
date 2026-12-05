@@ -143,7 +143,7 @@ export async function runAnt({ store, site, task, ant = 'ant', model, maxSteps =
         opened.set(page?.url ?? target, count);
         if (!page || page.status >= 400) {
           // A stored error row exists only because a page links to it: that is a dead link. Unknown URLs are just not found.
-          const code = page?.status ?? 404;
+          const code = page?.status || 404;
           step = { ...step, arg: page?.url ?? target, page_id: page?.id ?? null, result_kind: page ? 'dead_link' : 'not_found', note: page ? `dead link (${code})` : '404' };
           obs = `${rel(page?.url ?? target)}: ${code} ${code === 404 ? 'Not Found' : 'Error'}.`;
           notebook.push(`#${n} ${tc.name}(${rel(page?.url ?? target)}) → ${code}${memo}`);

@@ -126,7 +126,7 @@ export default async function handler(req, context) {
     return await route(req, context);
   } catch (e) {
     console.error('antfarm server error', req.method, new URL(req.url).pathname, e); // the detail stays in the server log; visitors get no stack, path or SQL
-    return json({ error: e.status && e.status < 500 ? String(e.message).slice(0, 160) : 'internal error' }, e.status && e.status < 500 ? e.status : 500);
+    return json({ error: e.expose && e.status < 500 ? String(e.message).slice(0, 160) : 'internal error' }, e.expose && e.status < 500 ? e.status : 500);
   }
 }
 
@@ -142,7 +142,7 @@ async function route(req, context) {
 
   if (path === '/api/health') {
     let db = null;
-    try { db = (await sql`SELECT count(*)::int AS sites FROM sites`)[0]; } catch (e) { db = { error: String(e.message || e).slice(0, 200) }; }
+    try { db = (await sql`SELECT count(*)::int AS sites FROM sites`)[0]; } catch (e) { console.error('health: database check failed', e); db = { error: 'database unreachable' }; }
     return json({
       ok: true, build: buildInfo.builtAt, startedAt, uptimeS: Math.round((Date.now() - startedAt) / 1000), node: process.version,
       gatewayEnv: { openai: !!process.env.OPENAI_BASE_URL, anthropic: !!process.env.ANTHROPIC_BASE_URL, gemini: !!process.env.GOOGLE_GEMINI_BASE_URL, netlify: !!process.env.NETLIFY_AI_GATEWAY_URL },
@@ -191,7 +191,7 @@ async function route(req, context) {
 
   // The demo-budget meter: open/closed with the reason, the caps, and what has been spent (estimated).
   if (path === '/api/budget' && req.method === 'GET') {
-    try { return json(await budgetView(req)); } catch (e) { return json({ error: 'budget unavailable', detail: String(e.message || e).slice(0, 160) }, 503); }
+    try { return json(await budgetView(req)); } catch (e) { console.error('budget unavailable', e); return json({ error: 'budget unavailable' }, 503); }
   }
 
   // Start a live race on a stored site with its preset task. The gate (kill switch, daily caps, demo budget) is checked and the
@@ -233,7 +233,7 @@ async function route(req, context) {
 
     // Kill switch and caps: flip in the database, no deploy. {live_enabled, per_ip_daily, global_daily, est_usd_cap, note}
     if (path === '/api/admin/budget') {
-      try { return json({ ok: true, budget: req.method === 'POST' ? await setBudget(body) : (await getBudget()).budget }); } catch (e) { return json({ error: String(e.message || e) }, e.status || 500); }
+      try { return json({ ok: true, budget: req.method === 'POST' ? await setBudget(body) : (await getBudget()).budget }); } catch (e) { return json({ error: e.expose ? String(e.message) : 'internal error' }, e.expose ? e.status : 500); }
     }
 
     // Seeding: copy recorded rows between databases, verbatim. GET exports a page of one table; POST imports a chunk.

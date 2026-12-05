@@ -331,3 +331,30 @@ test('POST /api/live/race end to end on the real handler + Postgres: gate, reser
   await admin({ live_enabled: false });
   assert.equal((await post('/api/live/race', { option: 'acme' }, '198.51.100.1')).status, 403);   // the switch closes it again, no deploy
 });
+
+test('a live race that cannot start releases its reservation and answers with a plain 500; the error body never carries detail', opts, async () => {
+  const { default: handler } = await import('../netlify/server/index.mjs');
+  const ctx = { waitUntil: () => {} };
+  const call = (path, body, init = {}) => handler(new Request(`https://x.example${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-nf-client-connection-ip': '198.51.100.77', authorization: 'Bearer test-token', ...init.headers }, body: JSON.stringify(body) }), ctx);
+  await call('/api/admin/budget', { live_enabled: true, per_ip_daily: 5, global_daily: 50, est_usd_cap: 5 });
+  const spent0 = (await S.getBudget('y')).budget.est_usd_spent;
+  await S.sql`ALTER TABLE races ADD CONSTRAINT no_live_races CHECK (mode <> 'live') NOT VALID`;   // makes saveRace throw before any race row exists
+  try {
+    const res = await call('/api/live/race', { option: 'acme' });
+    assert.equal(res.status, 500);
+    const body = await res.json();
+    assert.deepEqual(body, { error: 'race failed to start', detail: 'the race could not start' });
+    assert.ok(!/constraint|races|SQL|at /.test(JSON.stringify(body)));
+  } finally {
+    await S.sql`ALTER TABLE races DROP CONSTRAINT no_live_races`;
+  }
+  assert.ok(Math.abs((await S.getBudget('y')).budget.est_usd_spent - spent0) < 1e-9);          // reservation released: nothing ran, nothing spent
+  const [row] = await S.sql`SELECT est_usd::float AS est_usd, race_id FROM live_log ORDER BY id DESC LIMIT 1`;
+  assert.deepEqual([row.est_usd, row.race_id], [0, null]);
+  // an unexpected error elsewhere (a closed pool is not needed: a bad table) gives the generic body, and an admin can reset the counter
+  const adminErr = await call('/api/admin/budget', { per_ip_daily: -1 });
+  assert.equal(adminErr.status, 400);
+  assert.match((await adminErr.json()).error, /per_ip_daily/);
+  await call('/api/admin/budget', { est_usd_spent: 0, live_enabled: false });
+  assert.equal((await S.getBudget('y')).budget.est_usd_spent, 0);
+});

@@ -167,7 +167,7 @@ export async function getGraph(siteId) {
 
 /** Steps persisted after `after` (ISO time), plus the race status and ant rows: the polling path when no socket. */
 export async function getStepsSince(id, after) {
-  if (after && Number.isNaN(new Date(after).getTime())) throw Object.assign(new Error('after must be an ISO time'), { status: 400 });
+  if (after && Number.isNaN(new Date(after).getTime())) throw Object.assign(new Error('after must be an ISO time'), { status: 400, expose: true });
   const [race] = await sql`SELECT id, status, finished_at FROM races WHERE id = ${id}`;
   if (!race) return null;
   const since = after ? new Date(after) : new Date(0);
@@ -237,6 +237,7 @@ const utcDay = () => new Date().toISOString().slice(0, 10);
 /** The budget row plus today's live-race counts (all visitors, and this visitor's hash). */
 export async function getBudget(ipHash = null) {
   await ensureLive();
+  await sql`DELETE FROM live_log WHERE day < ((now() AT TIME ZONE 'utc')::date - 30)`; // the log is kept 30 days
   const [budget] = await sql`SELECT live_enabled, per_ip_daily, global_daily, est_usd_cap::float AS est_usd_cap, est_usd_spent::float AS est_usd_spent, note, updated_at FROM budget WHERE id = 1`;
   const [c] = await sql`SELECT count(*)::int AS used, count(*) FILTER (WHERE ip_hash = ${ipHash ?? ''})::int AS ip_used FROM live_log WHERE day = ${utcDay()}::date`;
   return { budget, usedToday: c.used, ipUsedToday: c.ip_used };
@@ -246,11 +247,11 @@ export async function getBudget(ipHash = null) {
 export async function setBudget(p) {
   await ensureLive();
   const num = (v) => (v === undefined || v === null || v === '' ? null : Number(v));
-  const bad = ['per_ip_daily', 'global_daily', 'est_usd_cap'].find((k) => p[k] !== undefined && !(num(p[k]) >= 0));
-  if (bad) throw Object.assign(new Error(`${bad} must be a number ≥ 0`), { status: 400 });
+  const bad = ['per_ip_daily', 'global_daily', 'est_usd_cap', 'est_usd_spent'].find((k) => p[k] !== undefined && !(num(p[k]) >= 0));
+  if (bad) throw Object.assign(new Error(`${bad} must be a number ≥ 0`), { status: 400, expose: true });
   await sql`UPDATE budget SET live_enabled = coalesce(${p.live_enabled === undefined ? null : !!p.live_enabled}, live_enabled),
               per_ip_daily = coalesce(${num(p.per_ip_daily)}, per_ip_daily), global_daily = coalesce(${num(p.global_daily)}, global_daily),
-              est_usd_cap = coalesce(${num(p.est_usd_cap)}, est_usd_cap), note = CASE WHEN ${p.note !== undefined} THEN ${p.note ?? null} ELSE note END, updated_at = now() WHERE id = 1`;
+              est_usd_cap = coalesce(${num(p.est_usd_cap)}, est_usd_cap), est_usd_spent = coalesce(${num(p.est_usd_spent)}, est_usd_spent), note = CASE WHEN ${p.note !== undefined} THEN ${p.note ?? null} ELSE note END, updated_at = now() WHERE id = 1`;
   return (await getBudget()).budget;
 }
 
@@ -303,8 +304,8 @@ export const COPY_TABLES = Object.keys(COPY);
 
 export async function exportRows(table, { slugs, modes, offset = 0, limit = 500 }) {
   const t = Object.hasOwn(COPY, table) ? COPY[table] : null;
-  if (!t) throw Object.assign(new Error('unknown table'), { status: 400 });
-  if (![offset, limit].every((n) => Number.isInteger(Number(n)) && Number(n) >= 0)) throw Object.assign(new Error('offset and limit must be integers ≥ 0'), { status: 400 });
+  if (!t) throw Object.assign(new Error('unknown table'), { status: 400, expose: true });
+  if (![offset, limit].every((n) => Number.isInteger(Number(n)) && Number(n) >= 0)) throw Object.assign(new Error('offset and limit must be integers ≥ 0'), { status: 400, expose: true });
   const params = table === 'sites' || table === 'pages' || table === 'edges' || table === 'fixes' ? [slugs] : [slugs, modes];
   const q = `SELECT ${t.cols ?? '*'} FROM ${table} WHERE ${t.where} ORDER BY ${t.pk} LIMIT ${Number(limit)} OFFSET ${Number(offset)}`;
   const { rows } = await pool().query(q, params);
@@ -314,10 +315,10 @@ export async function exportRows(table, { slugs, modes, offset = 0, limit = 500 
 /** Insert rows verbatim (ids kept). The first chunk of a table requires the table to be empty; a retried chunk is harmless. */
 export async function importRows(table, rows, { first = false, done = false } = {}) {
   const t = Object.hasOwn(COPY, table) ? COPY[table] : null;
-  if (!t) throw Object.assign(new Error('unknown table'), { status: 400 });
+  if (!t) throw Object.assign(new Error('unknown table'), { status: 400, expose: true });
   if (first) {
     const { rows: [{ n }] } = await pool().query(`SELECT count(*)::int AS n FROM ${table}`);
-    if (n) throw Object.assign(new Error(`${table} is not empty (${n} rows): seeding copies once and never overwrites`), { status: 409 });
+    if (n) throw Object.assign(new Error(`${table} is not empty (${n} rows): seeding copies once and never overwrites`), { status: 409, expose: true });
   }
   let inserted = 0;
   if (rows.length) {

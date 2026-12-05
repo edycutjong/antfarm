@@ -62,3 +62,18 @@ test('cheapest good enough = lowest estimated cost among solved runs; cost per s
   assert.equal(cheapestGoodEnough([]), null);
   assert.deepEqual(costPerSuccess([]), { runs: 0, solved: 0, est_usd: 0, per_success: null });
 });
+
+test('a stored error status is carried into the report: a bot-wall 403 reads 403, recorded 404s stay 404', () => {
+  const raceOf = (note) => ({
+    race: { id: 'r', task_id: 'acme-custom-domain', mode: 'seed', status: 'done' },
+    ants: [{ ant: 'cheap', model: 'gpt-5-nano', provider: 'openai', outcome: 'wrong', steps: 1, in_tokens: 10, out_tokens: 1, cached_tokens: 0, est_usd: 0.001, answer: 'x', cited_url: '', grade_reason: 'missing' }],
+    steps: [{ ant: 'cheap', n: 1, tool: 'open', arg: 'https://a.example/acme/x', result_kind: 'dead_link', note, in_tokens: 10, out_tokens: 1, ms: 1, at: '2026-12-05T00:00:00Z', path: '/acme/x' }],
+  });
+  const d403 = raceSummary(raceOf('dead link (403)'), task).lines[0].dead_ends[0];
+  assert.deepEqual([d403.label, d403.status], ['403: dead link', 403]);
+  const d404 = raceSummary(raceOf('dead link (404)'), task).lines[0].dead_ends[0];
+  assert.equal(d404.label, '404: dead link');
+  assert.equal(raceSummary(raceOf(''), task).lines[0].dead_ends[0].label, '404: dead link'); // older rows without a number
+  const fix = buildReport(raceOf('dead link (403)'), [], { pages: [], gold, task }).fixes.find((f) => f.kind === 'dead_link');
+  assert.equal(fix.why, 'the page returns 403');
+});

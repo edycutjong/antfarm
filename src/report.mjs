@@ -6,6 +6,8 @@
 import { canonPath, factCheck } from './grade.mjs';
 
 /** Dead ends, in plain words. A step whose result_kind is here hurt the ant that took it. */
+/** A stored error row keeps its real status: the step note reads "dead link (403)". Recorded 404s have no such number to parse and stay 404. */
+export const statusOfStep = (s) => Number(/\((\d{3})\)/.exec(s?.note ?? '')?.[1]) || 404;
 export const DEAD_ENDS = {
   empty_js: { label: '0 words without JavaScript', short: 'JS-only' },
   dead_link: { label: '404: dead link', short: '404' },
@@ -31,7 +33,7 @@ export function raceSummary({ race, ants, steps }, task = null) {
   const lines = ants.map((a) => {
     const facts = task && a.outcome && a.outcome !== 'capped' && a.outcome !== 'error' ? { ...factCheck(task, a.answer), total: task.gold_facts.length } : null;
     const mine = steps.filter((s) => s.ant === a.ant);
-    const deaths = mine.filter((s) => DEAD_ENDS[s.result_kind]).map((s) => ({ n: s.n, kind: s.result_kind, path: pathOfStep(s), label: DEAD_ENDS[s.result_kind].label }));
+    const deaths = mine.filter((s) => DEAD_ENDS[s.result_kind]).map((s) => ({ n: s.n, kind: s.result_kind, path: pathOfStep(s), label: s.result_kind === 'dead_link' ? `${statusOfStep(s)}: dead link` : DEAD_ENDS[s.result_kind].label, status: s.result_kind === 'dead_link' ? statusOfStep(s) : undefined }));
     return {
       ant: a.ant, model: a.model, provider: a.provider, outcome: a.outcome ?? null, label: outcomeLabel(a, facts), facts,
       solved: a.outcome === 'solved', hops: a.steps || mine.length, in_tokens: a.in_tokens, out_tokens: a.out_tokens,
@@ -82,7 +84,7 @@ export function rankFixes(summaries, { pages = [], gold = null } = {}) {
       const who = `${s.race}:${l.ant}`;
       for (const d of l.dead_ends) {
         if (d.kind === 'empty_js') hit(`js:${d.path}`, () => ({ kind: d.kind, path: d.path, fix: `Server-render ${d.path} or publish a Markdown twin`, why: '0 words without JavaScript' }), who, l.solved);
-        else if (d.kind === 'dead_link') hit(`404:${d.path}`, () => ({ kind: d.kind, path: d.path, fix: `Fix or remove the links to ${d.path}`, why: 'the page returns 404' }), who, l.solved);
+        else if (d.kind === 'dead_link') hit(`${d.status ?? 404}:${d.path}`, () => ({ kind: d.kind, path: d.path, fix: `Fix or remove the links to ${d.path}`, why: `the page returns ${d.status ?? 404}` }), who, l.solved);
         else if (d.kind === 'not_found' && /\/llms\.txt$/.test(d.path)) hit('llms', () => ({ kind: 'llms_txt', path: d.path, fix: 'Publish /llms.txt (an index for agents)', why: 'an ant asked for it and got 404' }), who, l.solved);
         else if (d.kind === 'not_found') hit(`guess:${d.path}`, () => ({ kind: d.kind, path: d.path, fix: `Redirect ${d.path} to the right page`, why: 'an ant guessed this URL' }), who, l.solved);
         else if (d.kind === 'loop') hit(`loop:${d.path}`, () => ({ kind: d.kind, path: d.path, fix: `Break the navigation loop at ${d.path}`, why: 'an ant went round in circles' }), who, l.solved);
