@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Environment variables · Acme Cloud Docs</title><link rel="stylesheet" href="/acme/assets/docs.css"></head>
+<body><header><a class="brand" href="/acme/">Acme Cloud Docs</a></header>
+<nav><a href="/acme/">Home</a><a href="/acme/getting-started">Getting started</a><a href="/acme/apps/">Apps</a><a href="/acme/deploys">Deploys</a><a href="/acme/networking/">Networking</a><a href="/acme/cli">CLI reference</a><a href="/acme/pricing">Pricing</a><a href="/acme/changelog">Changelog</a><a href="/acme/support">Support</a></nav>
+<main><h1>Environment variables</h1>
+<p>Set a variable with <code>acme env set KEY=value</code>. Variables are encrypted at rest and injected at build time and at runtime.</p>
+<p>Scope a variable to one environment with <code>--env production</code> or <code>--env preview</code>. Without the flag, a variable applies to every environment.</p>
+<p>List variables with <code>acme env list</code>; values marked secret are never printed. Changing a variable does not redeploy: run <code>acme deploy</code> to pick it up.</p></main><footer>Acme Cloud is a fictional platform used as a test fixture by Ant Farm.</footer></body></html>

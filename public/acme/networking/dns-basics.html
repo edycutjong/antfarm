@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DNS basics · Acme Cloud Docs</title><link rel="stylesheet" href="/acme/assets/docs.css"></head>
+<body><header><a class="brand" href="/acme/">Acme Cloud Docs</a></header>
+<nav><a href="/acme/">Home</a><a href="/acme/getting-started">Getting started</a><a href="/acme/apps/">Apps</a><a href="/acme/deploys">Deploys</a><a href="/acme/networking/">Networking</a><a href="/acme/cli">CLI reference</a><a href="/acme/pricing">Pricing</a><a href="/acme/changelog">Changelog</a><a href="/acme/support">Support</a></nav>
+<main><h1>DNS basics</h1>
+<p>A DNS record tells the internet where your domain lives. Subdomains such as <code>www</code> usually use a CNAME record, which points one name at another name. Apex domains such as <code>example.com</code> cannot have a CNAME, so providers offer ALIAS or ANAME records instead.</p>
+<p>Changes can take from a few minutes to 48 hours to reach every resolver, depending on the record's TTL. Lower the TTL a day before you move a domain.</p>
+<p>The exact record Acme Cloud needs is listed on the <a href="/acme/networking/custom-domains">Custom domains</a> page.</p></main><footer>Acme Cloud is a fictional platform used as a test fixture by Ant Farm.</footer></body></html>

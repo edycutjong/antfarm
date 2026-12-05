@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Build settings · Acme Cloud Docs</title><link rel="stylesheet" href="/acme/assets/docs.css"></head>
+<body><header><a class="brand" href="/acme/">Acme Cloud Docs</a></header>
+<nav><a href="/acme/">Home</a><a href="/acme/getting-started">Getting started</a><a href="/acme/apps/">Apps</a><a href="/acme/deploys">Deploys</a><a href="/acme/networking/">Networking</a><a href="/acme/cli">CLI reference</a><a href="/acme/pricing">Pricing</a><a href="/acme/changelog">Changelog</a><a href="/acme/support">Support</a></nav>
+<main><h1>Build settings</h1>
+<p>Acme Cloud reads build settings from <code>acme.toml</code> in the root of your project.</p>
+<pre>[build]
+command = "npm run build"
+output = "dist"
+node = "22"</pre>
+<p>Builds run in a clean container with 4 GB of memory and a 20-minute limit. Cached dependencies are reused between builds of the same branch.</p>
+<p>When a build fails, the previous deploy keeps serving traffic. See <a href="/acme/apps/logs">Logs</a> to find out why.</p></main><footer>Acme Cloud is a fictional platform used as a test fixture by Ant Farm.</footer></body></html>

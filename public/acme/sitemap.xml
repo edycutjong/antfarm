@@ -8,6 +8,21 @@
   <url><loc>/acme/networking/tls</loc></url>
   <url><loc>/acme/pricing</loc></url>
   <url><loc>/acme/changelog</loc></url>
+  <url><loc>/acme/apps/</loc></url>
+  <url><loc>/acme/apps/environment-variables</loc></url>
+  <url><loc>/acme/apps/builds</loc></url>
+  <url><loc>/acme/apps/regions</loc></url>
+  <url><loc>/acme/apps/scaling</loc></url>
+  <url><loc>/acme/apps/logs</loc></url>
+  <url><loc>/acme/teams</loc></url>
+  <url><loc>/acme/api-tokens</loc></url>
+  <url><loc>/acme/networking/redirects</loc></url>
+  <url><loc>/acme/networking/dns-basics</loc></url>
+  <url><loc>/acme/networking/troubleshooting</loc></url>
+  <url><loc>/acme/networking/domain-faq</loc></url>
+  <url><loc>/acme/migrate-v2</loc></url>
+  <url><loc>/acme/limits</loc></url>
+  <url><loc>/acme/support</loc></url>
   <url><loc>/acme/guides/custom-domains-v1</loc></url>
   <url><loc>/acme/networking/custom-domains</loc></url>
 </urlset>

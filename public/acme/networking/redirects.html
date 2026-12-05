@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Redirects and headers · Acme Cloud Docs</title><link rel="stylesheet" href="/acme/assets/docs.css"></head>
+<body><header><a class="brand" href="/acme/">Acme Cloud Docs</a></header>
+<nav><a href="/acme/">Home</a><a href="/acme/getting-started">Getting started</a><a href="/acme/apps/">Apps</a><a href="/acme/deploys">Deploys</a><a href="/acme/networking/">Networking</a><a href="/acme/cli">CLI reference</a><a href="/acme/pricing">Pricing</a><a href="/acme/changelog">Changelog</a><a href="/acme/support">Support</a></nav>
+<main><h1>Redirects and headers</h1>
+<p>Add redirects and response headers in <code>acme.toml</code>:</p>
+<pre>[[redirects]]
+from = "/old/*"
+to = "/new/:splat"
+status = 301</pre>
+<p>Redirect rules run at the edge before your app. To send all HTTP traffic to HTTPS, do not write a rule: use the domain setting described in <a href="/acme/networking/tls">HTTPS and certificates</a>.</p></main><footer>Acme Cloud is a fictional platform used as a test fixture by Ant Farm.</footer></body></html>
