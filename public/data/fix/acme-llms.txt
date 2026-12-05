@@ -1,0 +1,31 @@
+# acme documentation
+
+> Index for AI agents. Every page has a Markdown twin with the full text, including pages that otherwise need JavaScript.
+
+## Pages
+
+- [Acme Cloud documentation](https://6b142e40201bc3c954c54808--antfarm-ax.netlify.app/acme/index.md): Acme Cloud documentation Acme Cloud runs web apps and APIs close to your users.
+- [Getting started](https://6b142e40201bc3c954c54808--antfarm-ax.netlify.app/acme/getting-started.md): Getting started Install the CLI with npm install -g @acme-cloud/cli, then sign in with acme login.
+- [Deploys](https://6b142e40201bc3c954c54808--antfarm-ax.netlify.app/acme/deploys.md): Deploys A deploy is an immutable snapshot of your app.
+- [CLI reference](https://6b142e40201bc3c954c54808--antfarm-ax.netlify.app/acme/cli.md): CLI reference The acme CLI manages apps, deploys, environment variables and domains.
+- [Networking](https://6b142e40201bc3c954c54808--antfarm-ax.netlify.app/acme/networking/index.md): Networking Every app gets an *.acme-cloud.example address.
+- [HTTPS and certificates](https://6b142e40201bc3c954c54808--antfarm-ax.netlify.app/acme/networking/tls.md): HTTPS and certificates Acme Cloud issues a certificate for every custom domain as soon as its DNS record resolves.
+- [Pricing](https://6b142e40201bc3c954c54808--antfarm-ax.netlify.app/acme/pricing.md): Pricing The Hobby plan includes one app and one custom domain.
+- [Changelog](https://6b142e40201bc3c954c54808--antfarm-ax.netlify.app/acme/changelog.md): Changelog CLI 2.3 acme domains add accepts --force-https, which replaces the old --https-redirect flag from CLI 1.x.
+- [Apps](https://6b142e40201bc3c954c54808--antfarm-ax.netlify.app/acme/apps/index.md): Apps An app is the unit you deploy on Acme Cloud: one repository or folder, one acme.toml, any number of deploys.
+- [Environment variables](https://6b142e40201bc3c954c54808--antfarm-ax.netlify.app/acme/apps/environment-variables.md): Environment variables Set a variable with acme env set KEY=value.
+- [Build settings](https://6b142e40201bc3c954c54808--antfarm-ax.netlify.app/acme/apps/builds.md): Build settings Acme Cloud reads build settings from acme.toml in the root of your project.
+- [Regions](https://6b142e40201bc3c954c54808--antfarm-ax.netlify.app/acme/apps/regions.md): Regions Every app runs in one primary region.
+- [Scaling](https://6b142e40201bc3c954c54808--antfarm-ax.netlify.app/acme/apps/scaling.md): Scaling Apps scale from zero to 10 instances on the Hobby plan and to 100 on the Team plan.
+- [Logs](https://6b142e40201bc3c954c54808--antfarm-ax.netlify.app/acme/apps/logs.md): Logs Stream runtime logs with acme logs --follow.
+- [Teams and roles](https://6b142e40201bc3c954c54808--antfarm-ax.netlify.app/acme/teams.md): Teams and roles A team owns apps, domains and billing.
+- [API tokens](https://6b142e40201bc3c954c54808--antfarm-ax.netlify.app/acme/api-tokens.md): API tokens Create a token with acme tokens create ci --role developer --expires 90d.
+- [Redirects and headers](https://6b142e40201bc3c954c54808--antfarm-ax.netlify.app/acme/networking/redirects.md): Redirects and headers Add redirects and response headers in acme.toml: [[redirects]] from = "/old/*" to = "/new/:splat" status = 301 Redirect rules run at the edge before your app.
+- [DNS basics](https://6b142e40201bc3c954c54808--antfarm-ax.netlify.app/acme/networking/dns-basics.md): DNS basics A DNS record tells the internet where your domain lives.
+- [Troubleshooting domains](https://6b142e40201bc3c954c54808--antfarm-ax.netlify.app/acme/networking/troubleshooting.md): Troubleshooting domains Most domain problems come from DNS records that have not propagated yet or point at the wrong target.
+- [Domain FAQ](https://6b142e40201bc3c954c54808--antfarm-ax.netlify.app/acme/networking/domain-faq.md): Domain FAQ Why is my certificate still pending?
+- [Migrating to CLI 2](https://6b142e40201bc3c954c54808--antfarm-ax.netlify.app/acme/migrate-v2.md): Migrating to CLI 2 CLI 2 replaces the CLI 1.x configuration file acme.json with acme.toml.
+- [Limits](https://6b142e40201bc3c954c54808--antfarm-ax.netlify.app/acme/limits.md): Limits LimitHobbyTeam Apps 1 Unlimited Custom domains per app 1 50 Build time 20 min 45 min Request body 6 MB 6 MB Instances 10 100 Need more?
+- [Support](https://6b142e40201bc3c954c54808--antfarm-ax.netlify.app/acme/support.md): Support Hobby plans get community support in the forum.
+- [Custom domains (CLI 1.x)](https://6b142e40201bc3c954c54808--antfarm-ax.netlify.app/acme/guides/custom-domains-v1.md): Custom domains (CLI 1.x) This guide covers CLI 1.x. (not linked from the site navigation)
+- [Custom domains](https://6b142e40201bc3c954c54808--antfarm-ax.netlify.app/acme/networking/custom-domains.md): Custom domains Connect a domain you own to an Acme Cloud app in two steps.

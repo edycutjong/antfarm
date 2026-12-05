@@ -325,6 +325,9 @@ button.ghost:active { transform: translateY(1px); }
   .opt { min-height: 2.75rem; align-items: center; } #live-go { min-height: 2.75rem; }
   .verdict .v-ants { gap: .7rem; }
 }
+@media (min-width: 901px) and (max-width: 1366px) {
+  .pitch { font-size: .84rem; } .site { font-size: .78rem; gap: .3rem; } .site .chip, .site .gwb { padding: .15rem .48rem; }
+}
 @media (min-width: 901px) {
   /* one header line per card: provider at the right, the price in the tooltip and the report */
   .ant .prov { width: auto; margin-left: auto; font-size: .72rem; } .ant .prov .pr { display: none; }
