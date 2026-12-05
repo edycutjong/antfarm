@@ -137,7 +137,7 @@ function renderMeta() {
   const item = (k, v, cls = '') => el('div', { class: cls }, el('dt', {}, k), el('dd', {}, v));
   $('meta').replaceChildren(
     item(d.pair?.role === 'before' ? 'Re-race recorded' : 'Recorded', fmtWhen(d.race.started_at)),
-    item('Site', `${siteName(d.race.site_slug)} · ${d.graph.nodes.filter((n) => n.kind === 'page').length} pages${baseSlug(d.race.site_slug) === 'acme' ? ' · a test site, failures built in on purpose' : ''}`),
+    item('Site', [`${siteName(d.race.site_slug)} · ${d.graph.nodes.filter((n) => n.kind === 'page').length} pages`, ...(baseSlug(d.race.site_slug) === 'acme' ? [' · ', el('span', { class: 'testsite' }, 'a test site, failures built in on purpose')] : [])]),
     item('Tokens', `${fmtInt(tot.in_tokens)} in · ${fmtInt(tot.out_tokens)} out`),
     item('Cost', `${fmtUsd(tot.est_usd)} est. (≈${(tot.est_usd * cpu).toFixed(1)} credits)`),
     item('Data', S.src === 'db' ? 'Netlify Database' : 'snapshot of the database rows (Server waking)', 'src' + (S.src === 'db' ? '' : ' snap')),
@@ -297,10 +297,11 @@ function renderReport() {
   const cg = rep.cheapest_good_enough;
   const variantName = (slug) => (slug?.endsWith('+llms') ? 'with Markdown twins + llms.txt' : 'on the docs as they are');
   const pr = pairRaces();
+  const score = (r) => { const s = solvedOf(r), n = r?.lines?.length ?? 0; return el('span', { class: s === 0 ? 'r-no' : s === n ? 'r-ok' : 'r-mid' }, `${s} of ${n}`); };
   $('headline').replaceChildren(...(pr.after
-    ? [`On the docs as they are, ${solvedOf(pr.before)} of ${pr.before.lines.length} models solved it. With Markdown twins + llms.txt, ${solvedOf(pr.after)} of ${pr.after.lines.length} did.`,
+    ? ['On the docs as they are, ', score(pr.before), ' models solved it. With Markdown twins + llms.txt, ', score(pr.after), ' did.',
        el('small', {}, `Steps ${fmtInt(pr.before.totals.steps)} → ${fmtInt(pr.after.totals.steps)} · tokens ${fmtInt(totTok(pr.before))} → ${fmtInt(totTok(pr.after))} · estimated cost ${fmtUsd(pr.before.totals.est_usd)} → ${fmtUsd(pr.after.totals.est_usd)}. Computed from the two recorded races of this task.`)]
-    : [`${solvedOf(pr.cur)} of ${pr.cur?.lines?.length ?? 0} models solved it.`]));
+    : [score(pr.cur), ' models solved it.']));
   renderDelta(pr);
   $('cheapest').replaceChildren(...(cg
     ? ['Cheapest model that solved it: ', el('b', {}, cg.model), ` (${variantName(cg.site)}${(() => { const r = (rep.record ?? []).find((x) => x.model === cg.model && x.site === cg.site); return r ? ` · solved ${r.solved} of ${r.runs} recorded run${r.runs === 1 ? '' : 's'}` : ''; })()})`, el('small', {}, `${cg.hops} hops for ${fmtUsd(cg.est_usd)} est., the cheapest solved run. ${recordLine(rep, cg)} One task and a handful of runs: a lead, not a verdict.`)]
@@ -408,7 +409,7 @@ function renderDelta(pr) {
   box.replaceChildren(el('p', { class: 'd-key' }, el('span', { class: 'b' }, 'Docs as they are'), el('span', { class: 'a' }, 'With Markdown twins + llms.txt')),
     ...rows.map(([k, b, a, f, max]) => {
       const m = max ?? Math.max(b, a, 1e-9), w = (v) => `${Math.max(v ? 3 : 0, (v / m) * 100).toFixed(1)}%`;
-      const ch = k === 'Solved' ? '' : `${String(pct(b, a)).replace('-', '−')} %`;
+      const ch = k === 'Solved' ? (a > b ? `+${a - b}` : '') : `${String(pct(b, a)).replace('-', '−')} %`;
       return el('div', { class: 'd-row' }, el('span', { class: 'd-k' }, k),
         el('div', { class: 'd-bars' }, el('i', { class: 'b' + (b ? '' : ' zero'), style: `--w:${w(b)}` }, el('em', {}, f(b))), el('i', { class: 'a', style: `--w:${w(a)}` }, el('em', {}, f(a)))),
         el('span', { class: 'd-v' }, ch));

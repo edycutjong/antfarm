@@ -129,7 +129,14 @@ export class Stage {
       const key = e.node ?? 'ghost:' + e.ghost; if (seen.has(key)) continue; seen.add(key);
       const p = this.at(e.node, e.ghost); if (!p) continue;
       const tw = g.measureText((e.ghost ? `${e.ghost}: ` : '') + deadWhy(e)).width + 40;
-      dots.push({ x: p.x - tw / 2, y: p.y - 26, w: tw, h: 18 });
+      dots.push({ x: p.x - tw / 2, y: p.y - this.lift() - 11, w: tw, h: 22 });
+    }
+    for (const e of this.tl?.events ?? []) {
+      if (e.tool !== 'answer' || e.cited == null || !this.stale.has(e.cited) || this.outcomes[e.ant]?.solved || seen.has(e.cited)) continue;
+      seen.add(e.cited);
+      const p = this.at(e.cited); if (!p) continue;
+      const tw = g.measureText('outdated page: old values copied').width + 40;
+      dots.push({ x: p.x - tw / 2, y: p.y - this.lift() - 11, w: tw, h: 22 });
     }
     const rank = (n) => (n.id === this.pos.root ? 0 : touched.has(n.id) ? 1 : n.kind === 'llms' ? 1 : 2);
     const queue = this.nodes.filter((n) => n.kind !== 'twin').sort((a, b) => rank(a) - rank(b) || b.r - a.r);
@@ -140,15 +147,17 @@ export class Stage {
       const must = rank(n) < 2;
       if (narrow && !must) continue;
       const x = this.X(n.x), y = this.Y(n.y);
-      g.font = `${n.name === 'home' ? 650 : must ? 520 : 420} ${narrow ? 10 : 10.5}px "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif`;
-      const lw = g.measureText(n.name).width, lh = 11;
+      const font = `${n.name === 'home' ? 650 : must ? 540 : 440} ${narrow ? 10.5 : 11.5}px "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif`;
+      g.font = font;
+      const lw = g.measureText(n.name).width, lh = 12;
       const spots = [[x - lw / 2, y + n.r + 3], [x - lw / 2, y - n.r - 3 - lh], [x + n.r + 4, y - lh / 2], [x - n.r - 4 - lw, y - lh / 2]]
         .map(([lx, ly]) => ({ x: Math.max(3, Math.min(this.w - lw - 3, lx)), y: ly, w: lw, h: lh }));
       const spot = spots.find((r) => !clash(r)) ?? (must && (!narrow || n.id === this.pos.root) ? spots[0] : null);
       if (!spot) continue;
-      g.fillStyle = n.kind === 'llms' ? GREEN : must ? 'rgba(234,220,191,.82)' : 'rgba(234,220,191,.5)';
-      g.textAlign = 'left'; g.lineJoin = 'round'; g.lineWidth = 3; g.strokeStyle = 'rgba(17,14,9,.92)'; g.strokeText(n.name, spot.x, spot.y + 9); g.fillText(n.name, spot.x, spot.y + 9);
-      this.labelRects.push({ ...spot, must });
+      const fill = n.kind === 'llms' ? GREEN : must ? 'rgba(240,228,204,.92)' : 'rgba(234,220,191,.62)';
+      const label = { ...spot, must, text: n.name, font, fill };
+      this.label(g, label);
+      this.labelRects.push(label);
     }
   }
 
@@ -239,7 +248,6 @@ export class Stage {
       g.fillStyle = grd; g.beginPath(); g.arc(p.x, p.y, r + 8, 0, Math.PI * 2); g.fill();
       g.strokeStyle = RED; g.lineWidth = 1.6; g.beginPath(); g.arc(p.x, p.y, 7, 0, Math.PI * 2); g.stroke(); g.lineWidth = 1;
     }
-    for (const [, d] of dead) { const p = this.at(d.e.node, d.e.ghost); if (p) this.tag(g, p.x, p.y - 16, d.text, d.eased ? '#ff8a80' : RED, '#1a0606', d.ants, !!d.eased, 'center', -1, true); }
 
     // trails (a pheromone line: faint thread + dots, fading with age), then the ants on top
     const drawn = ants.map((ant) => ({ ant, ...this.antAt(ant, vt) }));
@@ -257,6 +265,13 @@ export class Stage {
       g.setLineDash([]); g.globalAlpha = 1; g.lineWidth = 1;
     }
     g.lineCap = 'butt';
+    for (const l of this.labelRects ?? []) if (l.must) this.label(g, l);
+    // the ants; a finished ant sinks below the moving ones
+    const order = (d) => (this.antState(d.ant, vt, d.moving).kind === 'dead' ? 0 : 1);
+    for (const d of drawn.sort((p, q) => order(p) - order(q))) this.drawAnt(g, d.cur.x, d.cur.y, d.heading, COLORS[d.ant] ?? SAND, this.antState(d.ant, vt, d.moving), vt);
+    // then the tags above them, so a paused frame always reads (each dead-end tag flies above its page, clear of
+    // the ant that met it there)
+    for (const [, d] of dead) { const p = this.at(d.e.node, d.e.ghost); if (p) this.tag(g, p.x, p.y - this.lift(), d.text, d.eased ? '#ff8a80' : RED, '#1a0606', d.ants, !!d.eased, 'center', -1, true, p.y - 8); }
     // answers: one chip per page and result, with a dot per ant (graded outcome, never the model's own claim)
     const flags = new Map();
     for (const e of evs) {
@@ -270,13 +285,23 @@ export class Stage {
       const p = this.at(f.e.cited) ?? this.antAt(f.e.ant, vt).cur;
       const ok = f.out.outcome === 'solved';
       const lab = narrow ? (ok ? 'solved' : f.out.label.replace(/^missing (\d+) of (\d+) facts$/, '$1/$2 facts missing')) : f.out.label;
-      this.tag(g, p.x + 12, p.y + 6, `${ok ? '✓' : '✕'} ${lab}`, ok ? GREEN : COLORS[f.ants[0]], '#0d0b08', f.ants, true, 'left', 1, 'all');
+      this.tag(g, p.x + 6 + 10 * (this.antScale ?? 1), p.y + 6, `${ok ? '✓' : '✕'} ${lab}`, ok ? GREEN : COLORS[f.ants[0]], '#0d0b08', f.ants, true, 'left', 1, 'all');
     }
-    // the ants, on top of every tag; a finished ant sinks below the moving ones
-    const order = (d) => (this.antState(d.ant, vt, d.moving).kind === 'dead' ? 0 : 1);
-    for (const d of drawn.sort((p, q) => order(p) - order(q))) this.drawAnt(g, d.cur.x, d.cur.y, d.heading, COLORS[d.ant] ?? SAND, this.antState(d.ant, vt, d.moving), vt);
+    // a page's name stays readable when an ant stands on it
+    const reach = 14 * (this.antScale ?? 1);
+    for (const l of this.labelRects ?? []) {
+      if (l.must && drawn.some(({ cur }) => cur.x + reach > l.x && cur.x - reach < l.x + l.w && cur.y + reach > l.y && cur.y - reach < l.y + l.h)) this.label(g, l);
+    }
 
     if (this.hover) { const p = this.at(this.hover.id); g.strokeStyle = SAND; g.beginPath(); g.arc(p.x, p.y, this.hover.r + 4, 0, Math.PI * 2); g.stroke(); }
+  }
+
+  /** How far above its page a dead-end tag flies: clear of an ant standing on that page. */
+  lift() { return 16 + 11 * (this.antScale ?? 1); }
+
+  label(g, l) {
+    g.font = l.font; g.textAlign = 'left'; g.lineJoin = 'round'; g.lineWidth = 3.5; g.strokeStyle = 'rgba(15,12,8,.94)';
+    g.strokeText(l.text, l.x, l.y + 10); g.fillStyle = l.fill; g.fillText(l.text, l.x, l.y + 10); g.lineWidth = 1;
   }
 
   /** What an ant is doing at vt, from its own events: walking, stumbling on a dead end (red for a moment), or finished.
@@ -352,7 +377,7 @@ export class Stage {
 
   /** A label chip. Chips never overlap each other: a chip that would land on one already drawn this frame moves
    *  away by its own height (up for dead-end tags, down for answer chips), and flips direction at the stage edge. */
-  tag(g, x, y, text, bg, fg, dots = [], outline = false, align = 'center', dir = 1, avoidLabels = false) {
+  tag(g, x, y, text, bg, fg, dots = [], outline = false, align = 'center', dir = 1, avoidLabels = false, anchorY = null) {
     g.font = '600 10.5px "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif';
     const w = g.measureText(text).width + 12 + dots.length * 8, h = 17;
     let left = Math.max(4, Math.min(this.w - w - 4, align === 'left' ? x : x - w / 2));
@@ -367,8 +392,8 @@ export class Stage {
     }
     (this.placed ??= []).push({ x: left, y: top, w, h });
     // pushed away from its page: a thin leader line keeps the tag attached to it
-    const ay = align === 'left' ? y : y + 16, cy = top + h / 2;
-    if (Math.abs(cy - (align === 'left' ? y : y)) > h) {
+    const ay = anchorY ?? (align === 'left' ? y : y + 16), cy = top + h / 2;
+    if (anchorY != null || Math.abs(cy - y) > h) {
       g.strokeStyle = bg; g.globalAlpha = 0.7; g.lineWidth = 1;
       g.beginPath(); g.moveTo(align === 'left' ? x - 4 : x, ay); g.lineTo(align === 'left' ? left : left + w / 2, cy > ay ? top : top + h); g.stroke();
       g.globalAlpha = 1;
