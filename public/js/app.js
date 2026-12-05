@@ -69,7 +69,7 @@ function show({ d, src }, { keepLayout = false, autoplay = true } = {}) {
   S.tl = Timeline.fromReplay(d, d.graph.nodes);
   S.outcomes = Object.fromEntries((d.report?.races?.[0]?.lines ?? []).filter((l) => l.outcome).map((l) => [l.ant, l]));
   S.ants = d.ants.map((a) => a.ant).sort((a, b) => TIERS.indexOf(a) - TIERS.indexOf(b));
-  stage.setScene({ graph: d.graph, pos: S.pos, timeline: S.tl, rootPath, outcomes: S.outcomes });
+  stage.setScene({ graph: d.graph, pos: S.pos, timeline: S.tl, rootPath, outcomes: S.outcomes, stalePaths: (d.report?.fixes ?? []).filter((f) => f.kind === 'stale').map((f) => keyOf(f.path)) });
   S.vt = 0; S.applied = -1; S.logCount = 0; S.ended = false; S.playing = autoplay;
   $('log').textContent = '';
   renderHead(); renderMeta(); renderCards(); renderReport(); renderFix();
@@ -98,7 +98,7 @@ function renderMeta() {
   const cpu = d.prices?.credits_per_usd ?? 180;
   const item = (k, v, cls = '') => el('div', { class: cls }, el('dt', {}, k), el('dd', {}, v));
   $('meta').replaceChildren(
-    item('Recorded', fmtWhen(d.race.started_at)),
+    item(d.pair?.role === 'before' ? 'Re-race recorded' : 'Recorded', fmtWhen(d.race.started_at)),
     item('Models', d.ants.map((a) => a.model).join(' · ')),
     item('Steps', fmtInt(tot.steps)),
     item('Tokens', `${fmtInt(tot.in_tokens)} in · ${fmtInt(tot.out_tokens)} out`),
@@ -181,7 +181,12 @@ function applyUpTo(vt) {
 // ---------- report ----------
 function recordLine(rep, cg) {
   const r = (rep.record ?? []).find((x) => x.site === cg.site && x.model === cg.model);
-  return r ? ` Across every recorded run of this task ${cg.site.endsWith('+llms') ? 'with the llms.txt fix' : 'on these docs'}, ${cg.model} solved ${r.solved} of ${r.runs}.` : '';
+  return r ? ` ${cg.site.endsWith('+llms') ? 'With the llms.txt fix' : 'On these docs'}, ${cg.model} solved ${r.solved} of ${r.runs} recorded run${r.runs === 1 ? '' : 's'}.` : '';
+}
+/** When the docs as they are had no solve, say so next to the winner of the fixed copy. */
+function beforeLine(rep) {
+  const base = rep.races.find((r) => !String(r.site).includes('+'));
+  return base && !base.lines.some((l) => l.solved) ? ' On the docs as they are, none of the three solved it.' : '';
 }
 function renderReport() {
   const d = S.replay, rep = d.report;
@@ -190,7 +195,7 @@ function renderReport() {
   const cg = rep.cheapest_good_enough;
   const variantName = (slug) => (slug?.endsWith('+llms') ? 'with the generated llms.txt' : 'on the docs as they are');
   $('headline').replaceChildren(...(cg
-    ? ['Cheapest model that’s good enough: ', el('b', {}, cg.model), ` (${variantName(cg.site)})`, el('small', {}, `Solved in ${cg.hops} hops for ${fmtUsd(cg.est_usd)} est., the lowest estimated cost of any run that solved this task. Computed from the race logs.${recordLine(rep, cg)}`)]
+    ? ['Cheapest model that’s good enough: ', el('b', {}, cg.model), ` (${variantName(cg.site)})`, el('small', {}, `Solved in ${cg.hops} hops for ${fmtUsd(cg.est_usd)} est.: the cheapest run that solved this one task. Computed from the race logs.${recordLine(rep, cg)}${beforeLine(rep)}`)]
     : ['Cheapest model that’s good enough: ', el('span', { class: 'none' }, 'none of the three'), el('small', {}, `No ant solved this task in the recorded ${rep.races.length > 1 ? 'races' : 'race'}. Computed from the race logs; it fills in only when an ant actually solves the task.`)]));
 
   // runs table: one race, or before → after when the pair exists
@@ -216,7 +221,7 @@ function renderReport() {
   $('runs-title').textContent = after ? 'Before and after the fix (same task, same three models)' : 'How each ant did';
   $('runs').replaceChildren(el('thead', {}, head), el('tbody', {}, ...rows));
 
-  $('fixes').replaceChildren(...(rep.fixes.length ? rep.fixes.map((f) => el('li', {}, f.fix, el('small', {}, `${f.why} · ${f.deaths} ant death${f.deaths === 1 ? '' : 's'}, ${f.hits} hit${f.hits === 1 ? '' : 's'}`))) : [el('li', {}, 'No dead ends recorded.')]));
+  $('fixes').replaceChildren(...(rep.fixes.length ? rep.fixes.map((f) => el('li', {}, f.fix, el('small', {}, `${f.why} · ${f.ants} ant run${f.ants === 1 ? '' : 's'} met it, ${f.deaths === f.ants ? (f.ants === 1 ? 'and it' : 'all') : f.deaths} then failed the task`))) : [el('li', {}, 'No dead ends recorded.')]));
   // Cost per success over EVERY recorded run of this task on these docs (both versions), from the track record.
   const per = new Map();
   for (const r of rep.record ?? []) { const m = per.get(r.model) ?? per.set(r.model, { model: r.model, runs: 0, solved: 0, stopped: 0, est_usd: 0 }).get(r.model); m.runs += r.runs; m.solved += r.solved; m.stopped += r.stopped; m.est_usd += r.est_usd; }
@@ -226,7 +231,9 @@ function renderReport() {
     c.solved ? `${fmtUsd(c.est_usd / c.solved)} per success (≈${((c.est_usd / c.solved) * cpu).toFixed(2)} credits)` : el('span', { class: 'no' }, 'no success yet'),
     el('span', { class: 'small' }, ` · ${c.solved} of ${c.runs} recorded run${c.runs === 1 ? '' : 's'} solved${c.stopped ? `, ${c.stopped} stopped by a cost cap` : ''}`))));
   $('cps-note').textContent = `Every recorded run of this task on ${siteName(baseSlug(d.race.site_slug))}, before and after the fix, including one-ant test runs. Spend ÷ solves.`;
-  $('sources').textContent = `Estimated cost = provider-reported tokens × list price (${d.prices?.source ?? 'data/prices.json'}, fetched ${d.prices?.fetched ?? '?'}). 1 USD of AI Gateway use = ${cpu} Netlify credits (Netlify docs). Graded against the task's facts; the model's own claim never counts.`;
+  const credUrl = String(d.prices?.credits_source ?? '').match(/https?:\/\/\S+/)?.[0];
+  $('sources').replaceChildren(`Estimated cost = provider-reported tokens × list price (${d.prices?.source ?? 'data/prices.json'}, fetched ${d.prices?.fetched ?? '?'}). 1 USD of AI Gateway use = ${cpu} Netlify credits (`,
+    credUrl ? el('a', { href: credUrl, rel: 'noopener' }, 'Netlify AI Gateway docs') : 'Netlify docs', '). Graded against the task\'s facts; the model\'s own claim never counts.');
 }
 
 // ---------- simulate fix ----------
@@ -265,7 +272,18 @@ for (const b of document.querySelectorAll('.speed button')) b.addEventListener('
   for (const x of document.querySelectorAll('.speed button')) x.setAttribute('aria-pressed', String(x === b));
 });
 $('scrub').addEventListener('input', (e) => { if (S.live) return; S.vt = (e.target.value / 1000) * (S.tl.duration + 1); S.ended = false; S.forceCards = true; });
-document.addEventListener('keydown', (e) => { if (e.code === 'Space' && !/INPUT|BUTTON|TEXTAREA/.test(document.activeElement?.tagName)) { e.preventDefault(); $('play').click(); } });
+// Keyboard: Space plays/pauses (also on the scrubber); Left/Right step to the previous/next recorded step.
+document.addEventListener('keydown', (e) => {
+  const t = document.activeElement, onRange = t?.id === 'scrub';
+  if (e.code === 'Space' && (onRange || !/INPUT|BUTTON|TEXTAREA|SELECT/.test(t?.tagName))) { e.preventDefault(); $('play').click(); return; }
+  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && (t === document.body || t?.id === 'stage') && S.tl && !S.live) {
+    e.preventDefault();
+    const times = S.tl.events.map((x) => x.t);
+    const nxt = e.key === 'ArrowRight' ? times.find((x) => x > S.vt + 0.01) ?? S.tl.duration + 1 : [...times].reverse().find((x) => x < S.vt - 0.01) ?? 0;
+    S.vt = nxt; S.ended = false; S.forceCards = true; setPlaying(false);
+  }
+});
+$('task').addEventListener('click', () => $('task').classList.toggle('open'));
 
 let lastFrame = performance.now();
 function frame(now) {

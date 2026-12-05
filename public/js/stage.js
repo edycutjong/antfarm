@@ -27,8 +27,11 @@ export class Stage {
     canvas.addEventListener('pointerleave', () => { this.hover = null; this.tip.hidden = true; });
   }
 
-  setScene({ graph, pos, timeline, rootPath, outcomes = {} }) {
+  setScene({ graph, pos, timeline, rootPath, outcomes = {}, stalePaths = [] }) {
     this.graph = graph; this.pos = pos; this.tl = timeline; this.root = rootPath; this.outcomes = outcomes;
+    // pages the AX report blames for copied outdated values, and pages the fix copy gave a Markdown twin
+    this.stale = new Set(graph.nodes.filter((n) => stalePaths.includes(keyOf(n.path))).map((n) => n.id));
+    this.twinned = new Set(graph.nodes.filter((n) => n.kind === 'twin' && n.twin_of != null).map((n) => n.twin_of));
     this.nodes = graph.nodes.map((n) => ({
       ...n, ...pos.get(n.id),
       r: n.kind === 'page' ? 3.2 + Math.min(5.5, Math.sqrt(n.words_nojs || 0) / 5) : n.kind === 'missing' ? 3.4 : n.kind === 'llms' ? 6 : 2.6,
@@ -152,13 +155,18 @@ export class Stage {
       g.globalAlpha = 1;
     }
 
-    // dead ends: red glow + reason in plain words (one tag per place, a dot per ant that died there)
+    // dead ends: red glow + reason in plain words (one tag per place, a dot per ant that met it). A wrong answer copied
+    // from an outdated page marks that page too: the ant didn't hit a wall there, it was misled there.
+    this.placed = [];
     const dead = new Map();
+    const mark = (key, e, ant, text) => { const d = dead.get(key) ?? dead.set(key, { e, ants: [], first: e.t, text }).get(key); if (!d.ants.includes(ant)) d.ants.push(ant); };
     for (const e of evs) {
-      if (!DEAD[e.kind]) continue;
-      const key = e.node ?? 'ghost:' + e.ghost;
-      const d = dead.get(key) ?? dead.set(key, { e, ants: [], first: e.t }).get(key);
-      if (!d.ants.includes(e.ant)) d.ants.push(e.ant);
+      if (DEAD[e.kind]) {
+        const twin = e.kind === 'empty_js' && this.twinned.has(e.node) ? ' · .md twin added' : '';
+        mark(e.node ?? 'ghost:' + e.ghost, e, e.ant, (e.ghost ? `${e.ghost}: ${DEAD[e.kind]}` : DEAD[e.kind]) + twin);
+      } else if (e.tool === 'answer' && e.cited != null && this.stale.has(e.cited) && this.outcomes[e.ant] && !this.outcomes[e.ant].solved) {
+        mark(e.cited, { ...e, node: e.cited }, e.ant, 'outdated page: old values copied');
+      }
     }
     for (const [, d] of dead) {
       const p = this.at(d.e.node, d.e.ghost); if (!p) continue;
@@ -168,9 +176,8 @@ export class Stage {
       grd.addColorStop(0, 'rgba(255,90,79,.55)'); grd.addColorStop(1, 'rgba(255,90,79,0)');
       g.fillStyle = grd; g.beginPath(); g.arc(p.x, p.y, r + 8, 0, Math.PI * 2); g.fill();
       g.strokeStyle = RED; g.lineWidth = 1.6; g.beginPath(); g.arc(p.x, p.y, 7, 0, Math.PI * 2); g.stroke(); g.lineWidth = 1;
-      const text = d.e.ghost ? `${d.e.ghost}: ${DEAD[d.e.kind]}` : DEAD[d.e.kind];
-      this.tag(g, p.x, p.y - 16, text, RED, '#1a0606', d.ants);
     }
+    for (const [, d] of dead) { const p = this.at(d.e.node, d.e.ghost); if (p) this.tag(g, p.x, p.y - 16, d.text, RED, '#1a0606', d.ants, false, 'center', -1); }
 
     // trails + ants
     for (const ant of ants) {
@@ -185,16 +192,19 @@ export class Stage {
       this.drawAnt(g, cur.x, cur.y, heading, col);
     }
 
-    // answers: a flag on the cited page with the graded outcome (never the model's own claim)
+    // answers: one chip per page and result, with a dot per ant (graded outcome, never the model's own claim)
     const flags = new Map();
     for (const e of evs) {
       if (e.tool !== 'answer') continue;
       const out = this.outcomes[e.ant]; if (!out) continue;
-      const p = this.at(e.cited) ?? this.antAt(e.ant, vt).cur;
-      const k = e.cited ?? 'ant:' + e.ant; const n = flags.get(k) ?? 0; flags.set(k, n + 1);
-      const ok = out.outcome === 'solved';
-      // flags hang to the right of the cited page so they never cover a dead-end tag (those sit above)
-      this.tag(g, p.x + 12, p.y + 4 + n * 19, `${ok ? '✓' : '✕'} ${out.label}`, ok ? GREEN : COLORS[e.ant], '#0d0b08', [e.ant], true, 'left');
+      const k = `${e.cited ?? 'ant:' + e.ant}|${out.label}`;
+      const f = flags.get(k) ?? flags.set(k, { e, out, ants: [] }).get(k);
+      f.ants.push(e.ant);
+    }
+    for (const [, f] of flags) {
+      const p = this.at(f.e.cited) ?? this.antAt(f.e.ant, vt).cur;
+      const ok = f.out.outcome === 'solved';
+      this.tag(g, p.x + 12, p.y + 6, `${ok ? '✓' : '✕'} ${f.out.label}`, ok ? GREEN : COLORS[f.ants[0]], '#0d0b08', f.ants, true, 'left', 1);
     }
     if (this.hover) { const p = this.at(this.hover.id); g.strokeStyle = SAND; g.beginPath(); g.arc(p.x, p.y, this.hover.r + 4, 0, Math.PI * 2); g.stroke(); }
   }
@@ -208,11 +218,20 @@ export class Stage {
     g.restore();
   }
 
-  tag(g, x, y, text, bg, fg, dots = [], outline = false, align = 'center') {
+  /** A label chip. Chips never overlap each other: a chip that would land on one already drawn this frame moves
+   *  away by its own height (up for dead-end tags, down for answer chips), and flips direction at the stage edge. */
+  tag(g, x, y, text, bg, fg, dots = [], outline = false, align = 'center', dir = 1) {
     g.font = '600 10.5px ui-sans-serif, system-ui, sans-serif';
     const w = g.measureText(text).width + 12 + dots.length * 8, h = 17;
     let left = Math.max(4, Math.min(this.w - w - 4, align === 'left' ? x : x - w / 2));
-    const top = Math.max(4, Math.min(this.h - h - 4, y - h / 2));
+    let top = Math.max(4, Math.min(this.h - h - 4, y - h / 2));
+    const hits = (t) => (this.placed ?? []).some((r) => left < r.x + r.w + 2 && left + w + 2 > r.x && t < r.y + r.h + 2 && t + h + 2 > r.y);
+    for (let i = 0; i < 8 && hits(top); i++) {
+      let next = top + dir * (h + 3);
+      if (next < 4 || next > this.h - h - 4) { dir = -dir; next = top + dir * (h + 3); }
+      top = next;
+    }
+    (this.placed ??= []).push({ x: left, y: top, w, h });
     g.beginPath(); g.roundRect(left, top, w, h, 4);
     if (outline) { g.fillStyle = 'rgba(13,11,8,.92)'; g.fill(); g.strokeStyle = bg; g.stroke(); g.fillStyle = bg; }
     else { g.fillStyle = bg; g.fill(); g.fillStyle = fg; }

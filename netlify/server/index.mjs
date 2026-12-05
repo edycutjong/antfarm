@@ -130,7 +130,7 @@ export default async function handler(req, context) {
     report.record = await getRecord([r.race.site_id, ...(other ? [other.race.site_id] : [])], r.race.task_id);
     const models = Object.fromEntries(r.ants.map((a) => [a.model, prices.models[a.model] ?? null]));
     const done = r.race.status === 'done';
-    return Response.json({ ...r, graph, pair, report, prices: { source: prices.source, fetched: prices.fetched, credits_per_usd: prices.credits_per_usd, models }, served: { from: 'netlify-database', ms: Date.now() - t0, at: new Date().toISOString() } }, {
+    return Response.json({ ...r, graph, pair, report, prices: { source: prices.source, fetched: prices.fetched, credits_per_usd: prices.credits_per_usd, credits_source: prices.credits_source, models }, served: { from: 'netlify-database', ms: Date.now() - t0, at: new Date().toISOString() } }, {
       headers: done
         ? { 'cache-control': 'public, max-age=0, must-revalidate', 'netlify-cdn-cache-control': 'public, s-maxage=300, stale-while-revalidate=86400' }
         : { 'cache-control': 'no-store' },

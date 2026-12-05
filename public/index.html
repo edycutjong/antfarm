@@ -37,7 +37,7 @@
 
     <div class="arena">
       <div class="stage-wrap">
-        <canvas id="stage" role="img" aria-label="The docs site as a graph of pages. Three coloured ants walk it; dead ends glow red. The full step list is below."></canvas>
+        <canvas id="stage" tabindex="0" role="img" aria-label="The docs site as a graph of pages. Three coloured ants walk it; dead ends glow red. Left and Right arrows step through the race; the full step list is below."></canvas>
         <div id="tip" class="tip" hidden></div>
         <p class="stage-status" id="stage-status" role="status">Loading the recorded race…</p>
         <ul class="legend" aria-label="Legend">
@@ -79,10 +79,10 @@
       <div>
         <h3>Top fixes, ranked by ant deaths</h3>
         <ol class="fixes" id="fixes"></ol>
-        <p class="small">An ant death = an ant that hit this and did not solve the task.</p>
+        <p class="small">An ant death = an ant run that met this dead end (or copied this page's outdated values) and then failed the task. Counted over the races shown.</p>
       </div>
     </div>
-    <h3>Estimated cost per success</h3>
+    <h3>Estimated cost per success, over every recorded run</h3>
     <ul class="cps" id="cps"></ul>
     <p class="small" id="cps-note"></p>
     <p class="small" id="sources"></p>
