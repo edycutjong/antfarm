@@ -12,7 +12,7 @@ import { buildReport } from '../../src/report.mjs';
 import prices from '../../data/prices.json' with { type: 'json' };
 import tiers from '../../data/tiers.json' with { type: 'json' };
 import { buildLlmsTxtCopy } from '../../src/fixes.mjs';
-import { estimateCredits } from '../../src/cost.mjs';
+import { estimateCredits, hasPrice } from '../../src/cost.mjs';
 import tasks from '../../data/tasks.json' with { type: 'json' };
 import buildInfo from '../../src/build-info.json' with { type: 'json' };
 
@@ -68,7 +68,8 @@ function broadcast(raceId, msg) {
 
 const MAX_SOCKETS = 200, MAX_PER_RACE = 50;
 function wsHandler(req, url) {
-  const t5 = Math.min(Number(url.searchParams.get('t5') || 0) || 0, 20); // Day-0 hold test, now capped at 20 s
+  // Day-0 T5 hold test (capped at 20 s): admin only, so a visitor cannot hold sockets open with it.
+  const t5 = isAdmin(req) ? Math.min(Number(url.searchParams.get('t5') || 0) || 0, 20) : 0;
   const race = url.searchParams.get('race');
   if (race && !/^[\w-]{1,64}$/.test(race)) return json({ error: 'bad race id' }, 400);
   if ([...getWebSockets()].length >= MAX_SOCKETS || (race && (watchers.get(race)?.size ?? 0) >= MAX_PER_RACE)) return json({ error: 'too many open sockets; poll /api/race/:id/steps instead' }, 503);
@@ -95,6 +96,9 @@ function wsHandler(req, url) {
 }
 
 async function runRace({ site, task, ants, maxSteps, mode, note, usdCap, onId }, emit) {
+  // An unpriced model would read as $0: free in the report and never stopped by a cost cap. Refuse before any call.
+  const unpriced = ants.filter((a) => !hasPrice(a.model)).map((a) => a.model);
+  if (unpriced.length) throw new Error(`no list price for ${unpriced.join(', ')}; the race does not start`);
   const id = `${new Date().toISOString().slice(0, 10)}-${randomBytes(4).toString('hex')}`;
   await saveRace({ id, site_id: site.id, task_id: task.id, task: task.prompt, mode, note });
   onId?.(id);

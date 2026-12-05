@@ -52,10 +52,11 @@ export function initLive({ el }) {
     go.textContent = B.open ? 'Start a live race' : 'Live racing is closed';
     state.textContent = B.open && !B.options.length ? 'No stored docs sites to race on yet.' : B.message;
     state.className = 'live-state ' + (B.open ? 'open' : 'closed');
-    pill.hidden = false;
-    pill.className = 'pill ' + (B.open ? 'open' : 'closed');
-    $('pill-text').textContent = B.open ? `Live races open · ${usd(B.est_usd_spent)} of ${usd(B.est_usd_cap)} spent` : 'Live races closed · watch the recordings';
-    pill.setAttribute('href', B.open ? '#live' : '#race-title');
+    // The header only advertises live racing when it is open; the closed state is explained in the Race it live section.
+    pill.hidden = !B.open;
+    pill.className = 'pill open';
+    $('pill-text').textContent = `Live races open · run one now`;
+    pill.setAttribute('href', '#live');
   }
 
   form.addEventListener('submit', async (e) => {

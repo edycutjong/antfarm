@@ -22,7 +22,7 @@
       "model": "claude-sonnet-5-5",
       "provider": "anthropic",
       "usd_cap": 0.1,
-      "live_usd_cap": 0.06
+      "live_usd_cap": 0.09
     }
   ],
   "live_note": "Live races from the public page use tighter per-ant caps (live_usd_cap) so the whole race fits the demo budget; an ant stopped by its cap is shown as 'capped', never as a model failure."

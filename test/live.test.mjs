@@ -41,3 +41,9 @@ test('live options point at preset tasks that exist; unknown ids are refused', a
   assert.equal(findOption('https://evil.example/'), null);
   assert.ok(findOption('acme'));
 });
+
+test('live per-ant caps cover what each model spent in the recorded race, so a live run cannot contradict the replay by hitting its cap', async () => {
+  const ev = (await import('../evidence/race-2026-12-05.json', { with: { type: 'json' } })).default;
+  const caps = liveCaps();
+  for (const a of ev.ants) assert.ok(caps[a.ant] >= Number(a.est_usd), `${a.ant} (${a.model}): live cap $${caps[a.ant]} < recorded $${a.est_usd}`);
+});

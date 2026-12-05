@@ -1,11 +1,11 @@
 // Fixes are applied to a COPY of a crawled site, never to the original rows, so a before/after re-race is real.
 // llms_txt: publish /llms.txt (an index for agents) plus a Markdown twin of every page, built from the JS-rendered text
-// when the plain-HTTP text is empty. This is what a docs team can ship; the ants are not told about it.
+// when the plain-HTTP text is empty. This is what a docs team can ship. The ants are not told that this copy has it, but their
+// instructions (ant.mjs systemPrompt) say that many docs sites publish /llms.txt, so every race, before and after, carries that hint.
 const firstSentence = (t) => (t.replace(/\s+/g, ' ').match(/^.{20,200}?[.!?](\s|$)/)?.[0] ?? t.slice(0, 160)).trim();
 
 export function buildLlmsTxtCopy(site, pages, edges) {
   const root = new URL(site.root_url);
-  const base = root.toString().replace(/\/$/, '');
   const live = pages.filter((p) => p.status === 200);
   const twinUrl = (p) => (p.url.endsWith('/') ? p.url + 'index.md' : p.url.replace(/\.html?$/, '') + '.md');
   const body = (p) => (p.words_nojs > 0 ? p.text_nojs : p.text_js ?? '');
@@ -27,6 +27,5 @@ export function buildLlmsTxtCopy(site, pages, edges) {
   out.push({ url: llmsUrl, path: new URL(llmsUrl).pathname, title: 'llms.txt', status: 200, text: llms, words: llms.split(/\s+/).length, links: [] });
   // the site root also answers /llms.txt at the origin when the docs live under a path
   if (!llmsUrl.startsWith(`${root.origin}/llms.txt`)) out.push({ url: `${root.origin}/llms.txt`, path: '/llms.txt', title: 'llms.txt', status: 200, text: llms, words: llms.split(/\s+/).length, links: [] });
-  void base;
   return { pages: out, llms };
 }

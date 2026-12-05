@@ -16,13 +16,15 @@ const el = (tag, attrs = {}, ...kids) => {
   return n;
 };
 const fmtInt = (n) => Number(n || 0).toLocaleString('en-US');
-const fmtUsd = (x) => { x = Number(x) || 0; return '$' + (x === 0 ? '0' : x < 0.001 ? x.toFixed(5) : x < 0.1 ? x.toFixed(4) : x.toFixed(3)); };
+const fmtUsd = (x) => { x = Number(x) || 0; return '$' + (x === 0 ? '0' : x < 0.001 ? x.toFixed(6) : x < 0.1 ? x.toFixed(4) : x.toFixed(3)); };
+const median = (xs) => { const v = xs.filter((x) => x > 0).sort((a, b) => a - b); return v.length ? (v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2) : 0; };
+const fmtSec = (ms) => (ms >= 10000 ? (ms / 1000).toFixed(0) : (ms / 1000).toFixed(1)) + ' s';
 const fmtWhen = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' UTC';
 const PROVIDER = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Google' };
 const baseSlug = (s) => String(s || '').split('+')[0];
 function siteName(slug) {
   const base = baseSlug(slug), name = base === 'acme' ? 'Acme Cloud docs' : base;
-  return slug.endsWith('+llms') ? `${name} + llms.txt & Markdown twins` : name;
+  return slug.endsWith('+llms') ? `${name} + Markdown twins & llms.txt` : name;
 }
 
 const S = {
@@ -35,7 +37,7 @@ const stage = new Stage($('stage'), $('tip'));
 // ---------- loading ----------
 async function fetchJson(url, opts) { const r = await fetch(url, opts); if (!r.ok) throw new Error(`${url} → ${r.status}`); return r.json(); }
 
-async function loadReplay(id) {
+async function loadReplay(id, { quiet = false } = {}) {
   if (S.cache.has(id)) return S.cache.get(id);
   const t0 = performance.now();
   const api = fetchJson(`/api/replay/${encodeURIComponent(id)}`).then((d) => ({ d, src: 'db', ms: Math.round(performance.now() - t0) }));
@@ -43,7 +45,7 @@ async function loadReplay(id) {
   const snap = snapUrl ? fetchJson(snapUrl).then((d) => ({ d, src: 'snapshot' })).catch(() => null) : Promise.resolve(null);
   // Cold-start feedback while the Server wakes (budget: 20 s to first byte).
   const status = $('stage-status');
-  const tick = setInterval(() => { status.textContent = `Waking Netlify Server… ${((performance.now() - t0) / 1000).toFixed(0)} s`; }, 500);
+  const tick = quiet ? null : setInterval(() => { status.textContent = `Waking Netlify Server… ${((performance.now() - t0) / 1000).toFixed(0)} s`; }, 500);
   try {
     const first = await Promise.race([api.catch(() => null), sleep(1500).then(() => null)]);
     if (first) { S.cache.set(id, first); return first; }
@@ -53,7 +55,7 @@ async function loadReplay(id) {
       return s;
     }
     const r = await api; S.cache.set(id, r); return r;
-  } finally { clearInterval(tick); status.textContent = ''; }
+  } finally { if (tick) { clearInterval(tick); status.textContent = ''; } }
 }
 
 // ---------- show a replay ----------
@@ -73,7 +75,9 @@ function show({ d, src }, { keepLayout = false, autoplay = true } = {}) {
   stage.setScene({ graph: d.graph, pos: S.pos, timeline: S.tl, rootPath, outcomes: S.outcomes, stalePaths: (d.report?.fixes ?? []).filter((f) => f.kind === 'stale').map((f) => keyOf(f.path)) });
   S.vt = 0; S.applied = -1; S.logCount = 0; S.ended = false; S.playing = autoplay;
   $('log').textContent = '';
+  hideVerdict();
   renderHead(); renderMeta(); renderCards(); renderReport(); renderFix();
+  if (d.pair && !S.live) loadReplay(d.pair.id, { quiet: true }).catch(() => {});
   Object.assign(AF, { race: d.race.id, site: d.race.site_slug, source: src, events: S.tl.events.length, duration: +S.tl.duration.toFixed(2), nodes: d.graph.nodes.length });
   const u = new URL(location.href);
   if (u.searchParams.get('race') !== d.race.id && !S.live) { u.searchParams.set('race', d.race.id); history.replaceState(null, '', u); }
@@ -83,9 +87,16 @@ function renderHead() {
   const d = S.replay;
   const eyebrow = $('mode');
   eyebrow.className = 'eyebrow' + (S.live ? ' live' : '');
-  eyebrow.textContent = S.live ? 'Live race: streaming every step' : d.pair?.role === 'before' ? 'Replay of the re-race on a fixed copy' : 'Replay of a recorded race';
+  const when = new Date(d.race.started_at).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+  eyebrow.textContent = S.live ? 'Live race: streaming every step' : `${d.pair?.role === 'before' ? 'Re-race on a fixed copy' : 'Recorded race'} · ${when} · real model calls through Netlify AI Gateway`;
   const pages = d.graph.nodes.filter((n) => n.kind === 'page').length;
-  $('race-title').textContent = `${siteName(d.race.site_slug)} · ${pages} pages${baseSlug(d.race.site_slug) === 'acme' ? ' (a test site)' : ''}`;
+  const acme = baseSlug(d.race.site_slug) === 'acme';
+  const { cur } = pairRaces();
+  const done = cur?.lines?.length && cur.lines.every((l) => l.outcome);
+  const k = done ? cur.lines.filter((l) => l.solved).length : 0, n = cur?.lines?.length ?? 0;
+  $('race-title').textContent = S.live || !done ? `${siteName(d.race.site_slug)} · ${pages} pages${acme ? ' (a test site)' : ''}`
+    : d.pair?.role === 'before' ? `With Markdown twins + llms.txt: ${k} of ${n} finished` : `${k} of ${n} AI agents finished this docs task`;
+  $('site').textContent = S.live || !done ? '' : `${siteName(d.race.site_slug)} · ${pages} pages${acme ? ': a test site written for this app, with common docs failures built in on purpose' : ''}`;
   $('task').replaceChildren(el('b', {}, 'Task: '), d.race.task);
   const v = $('variant');
   v.hidden = !d.pair;
@@ -104,7 +115,7 @@ function crawlLine(r, graph) {
   const dead = nodes.filter((n) => n.kind === 'missing').length;
   const note = String(r.site_note || '').replace(/^crawled \d{4}-[\d\-T:.Z]+;?\s*/, '');
   return [`${fmtInt(pages)} pages${dead ? ` (+${dead} dead link${dead > 1 ? 's' : ''})` : ''}`, when && `crawled ${when}`,
-    note || (r.site_robots === true ? 'robots.txt found' : r.site_robots === false ? 'no robots.txt found' : null)].filter(Boolean).join(' · ');
+    note || (r.site_robots === true ? 'robots.txt found' : r.site_robots === false ? 'no robots.txt (so every path is allowed)' : null)].filter(Boolean).join(' · ');
 }
 
 function renderMeta() {
@@ -114,13 +125,18 @@ function renderMeta() {
   const item = (k, v, cls = '') => el('div', { class: cls }, el('dt', {}, k), el('dd', {}, v));
   $('meta').replaceChildren(
     item(d.pair?.role === 'before' ? 'Re-race recorded' : 'Recorded', fmtWhen(d.race.started_at)),
-    item('Models', d.ants.map((a) => a.model).join(' · ')),
-    item('Steps', fmtInt(tot.steps)),
+    item('Netlify AI Gateway', gatewayLine(d), 'gw'),
     item('Tokens', `${fmtInt(tot.in_tokens)} in · ${fmtInt(tot.out_tokens)} out`),
     item('Cost', `${fmtUsd(tot.est_usd)} est. (≈${(tot.est_usd * cpu).toFixed(1)} credits)`),
     ...(d.race.site_pages ? [item('Crawl', crawlLine(d.race, d.graph), 'crawl')] : []),
     item('Data', S.src === 'db' ? 'Netlify Database' : 'snapshot of the database rows (Server waking)', 'src' + (S.src === 'db' ? '' : ' snap')),
   );
+}
+
+// Every step is one model call through Netlify AI Gateway; ms is its round trip as measured on the Server.
+function gatewayLine(d) {
+  const provs = [...new Set(d.ants.map((a) => PROVIDER[a.provider] ?? a.provider))];
+  return `${fmtInt(d.steps.length)} tool calls to ${provs.join(', ').replace(/, ([^,]*)$/, ' and $1')} from one Netlify account, no provider keys · median ${fmtSec(median(d.steps.map((x) => x.ms)))} per call`;
 }
 
 // ---------- ant cards ----------
@@ -133,10 +149,10 @@ function renderCards() {
   $('ants').replaceChildren(...S.ants.map((ant) => {
     const a = d.ants.find((x) => x.ant === ant);
     return el('article', { class: 'ant', id: `ant-${ant}`, style: `--c:${COLORS[ant]}` },
-      el('header', {}, el('span', { class: 'tier' }, ant), el('span', { class: 'model' }, a.model), el('span', { class: 'prov' }, `${PROVIDER[a.provider] ?? a.provider} · ${priceLine(a.model)}`)),
+      el('header', {}, el('span', { class: 'tier' }, ant), el('span', { class: 'model' }, a.model), el('span', { class: 'prov', title: `${PROVIDER[a.provider] ?? a.provider} through Netlify AI Gateway · ${priceLine(a.model)}` }, el('span', { class: 'pv' }, PROVIDER[a.provider] ?? a.provider), el('span', { class: 'pr' }, ` · ${priceLine(a.model)}`))),
       el('p', { class: 'now' }, 'At the docs home page.'),
-      el('dl', {}, el('dt', {}, 'hops'), el('dt', {}, 'tokens'), el('dt', {}, 'est. cost'),
-        el('dd', { 'data-k': 'hops' }, '0'), el('dd', { 'data-k': 'tok' }, '0'), el('dd', { 'data-k': 'usd' }, '$0')),
+      el('dl', {}, el('dt', {}, 'hops'), el('dt', {}, 'tokens'), el('dt', {}, 'est. cost'), el('dt', { title: 'Median round trip of this ant\'s calls through Netlify AI Gateway, measured on the Server' }, 'per call'),
+        el('dd', { 'data-k': 'hops' }, '0'), el('dd', { 'data-k': 'tok' }, '0'), el('dd', { 'data-k': 'usd' }, '$0'), el('dd', { 'data-k': 'ms' }, '–')),
       el('p', { class: 'out', 'aria-live': 'polite' }));
   }));
 }
@@ -171,6 +187,8 @@ function applyUpTo(vt) {
     card.querySelector('[data-k=hops]').textContent = `${mine.length} / 15`;
     card.querySelector('[data-k=tok]').textContent = `${fmtInt(tin)} in · ${fmtInt(tout)} out`;
     card.querySelector('[data-k=usd]').textContent = fmtUsd(usd);
+    const ms = median(mine.map((e) => e.step.ms));
+    card.querySelector('[data-k=ms]').textContent = ms ? fmtSec(ms) : '–';
     const last = mine[mine.length - 1];
     card.querySelector('.now').replaceChildren(...(last ? describe(last) : ['At the docs home page.']));
     const o = card.querySelector('.out');
@@ -178,7 +196,7 @@ function applyUpTo(vt) {
       o.className = 'out ' + (out.solved ? 'ok' : 'no');
       const f = out.facts;
       o.replaceChildren(`${out.solved ? '✓ solved' : '✕ not solved'} in ${out.hops} hops`,
-        f && !out.solved ? el('small', {}, `missing ${f.missing.join(', ')}`) : '');
+        f && !out.solved ? (() => { const t = `missing ${f.missing.join(', ')}${f.stale?.length ? ` · gave outdated ${f.stale.join(', ')}` : ''}`; return el('small', { title: t }, t); })() : '');
     }
     else o.textContent = '';
   }
@@ -188,18 +206,56 @@ function applyUpTo(vt) {
   for (let i = S.logCount; i < idx; i++) {
     const e = evs[i];
     log.append(el('li', { class: S.applied >= 0 && idx - i <= 3 ? 'new' : '' },
-      el('span', { class: 't' }, `${e.t.toFixed(1)} s`), el('span', { class: 'who', style: `color:${COLORS[e.ant]}` }, `${e.ant} #${e.n}`), el('span', { class: 'what' }, ...describe(e))));
+      el('span', { class: 't' }, `${e.t.toFixed(1)} s`), el('span', { class: 'who', style: `color:${COLORS[e.ant]}` }, `${e.ant} #${e.n}`), el('span', { class: 'what' }, ...describe(e)),
+      el('span', { class: 'gw', title: 'Round trip through Netlify AI Gateway (measured on the Server) · tokens in / out as the provider reported them' },
+        e.step.ms ? `${fmtSec(e.step.ms)} · ${fmtInt(e.step.in_tokens)}/${fmtInt(e.step.out_tokens)}` : '–')));
   }
   if (idx > S.logCount && S.playing) log.scrollTop = log.scrollHeight;
   S.logCount = idx; S.applied = idx;
 }
 
+/** The race on screen (cur) and, when a re-race exists, the before/after pair: all from the report rows. */
+function pairRaces() {
+  const races = S.replay?.report?.races ?? [];
+  const isAfter = S.replay?.pair?.role === 'before';
+  return { cur: races[0], before: S.replay?.pair ? (isAfter ? races[1] : races[0]) : races[0], after: S.replay?.pair ? (isAfter ? races[0] : races[1]) : null, isAfter };
+}
+const solvedOf = (r) => (r?.lines ?? []).filter((l) => l.solved).length;
+const totTok = (r) => (r?.totals?.in_tokens ?? 0) + (r?.totals?.out_tokens ?? 0);
+const pct = (a, b) => (a ? Math.round(((b - a) / a) * 100) : 0);
+
+// ---------- end-of-replay verdict (the before → after beat) ----------
+function hideVerdict() { $('verdict').hidden = true; }
+function showVerdict() {
+  if (S.live) return;
+  const { cur, before, after, isAfter } = pairRaces();
+  if (!cur?.lines?.length) return;
+  const k = solvedOf(cur), n = cur.lines.length;
+  const v = $('verdict');
+  const big = el('p', { class: 'v-big ' + (k === n ? 'ok' : k ? 'mid' : 'no') }, `${k} of ${n} finished`);
+  const btn = (label, cls, fn) => { const b = el('button', { type: 'button', class: cls }, label); b.addEventListener('click', fn); return b; };
+  if (after && !isAfter) {
+    v.replaceChildren(big, el('p', { class: 'v-sub' }, `${fmtInt(cur.totals.steps)} steps · ${fmtInt(totTok(cur))} tokens · ${fmtUsd(cur.totals.est_usd)} est., on the docs as they are`),
+      btn('Replay it on the fixed docs →', 'primary', () => goPair('after')),
+      el('p', { class: 'v-small' }, 'A recorded re-race: the same three models and task, on a copy with a Markdown twin of every page and an llms.txt.'));
+  } else if (after && isAfter) {
+    v.replaceChildren(big, el('p', { class: 'v-sub' }, `Before the fix: ${solvedOf(before)} of ${before.lines.length} · steps ${fmtInt(before.totals.steps)} → ${fmtInt(cur.totals.steps)} · tokens ${String(pct(totTok(before), totTok(cur))).replace('-', '−')} % · cost ${fmtUsd(before.totals.est_usd)} → ${fmtUsd(cur.totals.est_usd)} est.`),
+      el('div', { class: 'v-row' }, btn('Read the AX report ↓', 'primary', () => $('report').scrollIntoView({ behavior: 'smooth' })), btn('Back to the docs as they are', '', () => goPair('before'))),
+      el('p', { class: 'v-small' }, 'Computed from these two recorded races. One task, so a lead, not a benchmark.'));
+  } else {
+    v.replaceChildren(big, el('p', { class: 'v-sub' }, `${fmtInt(cur.totals.steps)} steps · ${fmtInt(totTok(cur))} tokens · ${fmtUsd(cur.totals.est_usd)} est.`),
+      btn('Read the AX report ↓', 'primary', () => $('report').scrollIntoView({ behavior: 'smooth' })));
+  }
+  v.hidden = false;
+}
+
 // ---------- report ----------
 function recordLine(rep, cg) {
-  const r = (rep.record ?? []).find((x) => x.site === cg.site && x.model === cg.model);
-  if (!r) return '';
-  const probe = r.probes ? ` (${r.probes === 1 ? 'one of them a one-ant test run' : `${r.probes} of them one-ant test runs`}, not shown as a replay)` : '';
-  return ` ${cg.site.endsWith('+llms') ? 'With the fix' : 'On these docs'}, ${cg.model} solved ${r.solved} of ${r.runs} recorded run${r.runs === 1 ? '' : 's'}${probe}.`;
+  const rs = (rep.record ?? []).filter((x) => x.model === cg.model).sort((a, b) => (b.site === cg.site) - (a.site === cg.site));
+  if (!rs.length) return '';
+  const part = (r) => `${r.site.endsWith('+llms') ? 'with the fix' : 'on the docs as they are'} it solved ${r.solved} of ${r.runs} recorded run${r.runs === 1 ? '' : 's'}${r.probes ? ` (${r.probes === 1 ? 'one of them a one-ant test run' : `${r.probes} of them one-ant test runs`}, not shown as a replay)` : ''}`;
+  const t = rs.map(part).join('; ');
+  return t.charAt(0).toUpperCase() + t.slice(1) + '.';
 }
 /** When the docs as they are had no solve, say so next to the winner of the fixed copy. */
 function beforeLine(rep) {
@@ -211,10 +267,15 @@ function renderReport() {
   if (!rep) return;
   const cpu = d.prices?.credits_per_usd ?? 180;
   const cg = rep.cheapest_good_enough;
-  const variantName = (slug) => (slug?.endsWith('+llms') ? 'with llms.txt + Markdown twins' : 'on the docs as they are');
-  $('headline').replaceChildren(...(cg
-    ? ['Cheapest model that’s good enough: ', el('b', {}, cg.model), ` (${variantName(cg.site)})`, el('small', {}, `Solved in ${cg.hops} hops for ${fmtUsd(cg.est_usd)} est.: the cheapest run that solved this one task. Computed from the race logs.${recordLine(rep, cg)}${beforeLine(rep)}`)]
-    : ['Cheapest model that’s good enough: ', el('span', { class: 'none' }, 'none of the three'), el('small', {}, `No ant solved this task in the recorded ${rep.races.length > 1 ? 'races' : 'race'}. Computed from the race logs; it fills in only when an ant actually solves the task.`)]));
+  const variantName = (slug) => (slug?.endsWith('+llms') ? 'with Markdown twins + llms.txt' : 'on the docs as they are');
+  const pr = pairRaces();
+  $('headline').replaceChildren(...(pr.after
+    ? [`On the docs as they are, ${solvedOf(pr.before)} of ${pr.before.lines.length} models solved it. With Markdown twins + llms.txt, ${solvedOf(pr.after)} of ${pr.after.lines.length} did.`,
+       el('small', {}, `Steps ${fmtInt(pr.before.totals.steps)} → ${fmtInt(pr.after.totals.steps)} · tokens ${fmtInt(totTok(pr.before))} → ${fmtInt(totTok(pr.after))} · estimated cost ${fmtUsd(pr.before.totals.est_usd)} → ${fmtUsd(pr.after.totals.est_usd)}. Computed from the two recorded races of this task.`)]
+    : [`${solvedOf(pr.cur)} of ${pr.cur?.lines?.length ?? 0} models solved it.`]));
+  $('cheapest').replaceChildren(...(cg
+    ? ['Cheapest model that solved it: ', el('b', {}, cg.model), ` (${variantName(cg.site)})`, el('small', {}, `${cg.hops} hops for ${fmtUsd(cg.est_usd)} est., the cheapest solved run. ${recordLine(rep, cg)} One task and a handful of runs: a lead, not a verdict.`)]
+    : ['Cheapest model that solved it: ', el('span', { class: 'none' }, 'none of the three'), el('small', {}, `No ant solved this task in the recorded ${rep.races.length > 1 ? 'races' : 'race'}. It fills in only when an ant actually solves the task.`)]));
 
   // runs table: one race, or before → after when the pair exists
   const races = rep.races;
@@ -232,18 +293,20 @@ function renderReport() {
     return parts.join(' → ');
   };
   const head = after
-    ? el('tr', {}, el('th', {}, 'ant'), el('th', {}, 'docs as they are'), el('th', {}, 'with llms.txt + twins'), el('th', {}, 'where it got stuck (before)'))
+    ? el('tr', {}, el('th', {}, 'ant'), el('th', {}, 'docs as they are'), el('th', {}, 'with twins + llms.txt'), el('th', {}, 'where it got stuck (before)'))
     : el('tr', {}, el('th', {}, 'ant'), el('th', {}, 'result'), el('th', {}, 'tokens in / out'), el('th', {}, 'where it got stuck'));
   const rows = before.lines.slice().sort((a, b) => TIERS.indexOf(a.ant) - TIERS.indexOf(b.ant)).map((l) => {
     const sw = el('span', { class: 'sw', style: `background:${COLORS[l.ant]}` });
     const who = el('td', {}, sw, el('b', {}, l.model), el('br'), el('span', { class: 'small' }, l.ant));
-    if (after) { const m = after.lines.find((x) => x.model === l.model); return el('tr', {}, who, el('td', { class: 'num', 'data-label': 'docs as they are' }, ...cell(l)), el('td', { class: 'num', 'data-label': 'with llms.txt + twins' }, ...cell(m)), el('td', { 'data-label': 'where it got stuck (before)' }, firstDeath(l))); }
+    if (after) { const m = after.lines.find((x) => x.model === l.model); return el('tr', {}, who, el('td', { class: 'num', 'data-label': 'docs as they are' }, ...cell(l)), el('td', { class: 'num', 'data-label': 'with twins + llms.txt' }, ...cell(m)), el('td', { 'data-label': 'where it got stuck (before)' }, firstDeath(l))); }
     return el('tr', {}, who, el('td', { class: 'num', 'data-label': 'result' }, ...cell(l)), el('td', { class: 'num', 'data-label': 'tokens in / out' }, `${fmtInt(l.in_tokens)} / ${fmtInt(l.out_tokens)}`), el('td', { 'data-label': 'where it got stuck' }, firstDeath(l)));
   });
   $('runs-title').textContent = after ? 'Before and after the fix (same task, same three models)' : 'How each ant did';
   $('runs').replaceChildren(el('thead', {}, head), el('tbody', {}, ...rows));
 
-  $('fixes').replaceChildren(...(rep.fixes.length ? rep.fixes.map((f) => el('li', {}, f.fix, el('small', {}, `${f.why} · ${f.ants} ant run${f.ants === 1 ? '' : 's'} met it, ${f.deaths === f.ants ? (f.ants === 1 ? 'and it' : 'all') : f.deaths} then failed the task`))) : [el('li', {}, 'No dead ends recorded.')]));
+  const hinted = (f) => /\/llms\.txt$/.test(keyOf(f.path || '')) ? ' (the ants\' instructions mention that many docs sites publish /llms.txt)' : '';
+  $('fixes').replaceChildren(...(rep.fixes.length ? rep.fixes.map((f) => el('li', {}, f.fix, el('small', {}, `${f.why}${hinted(f)} · ${f.ants} ant run${f.ants === 1 ? '' : 's'} met it, ${f.deaths === f.ants ? (f.ants === 1 ? 'and it' : 'all') : f.deaths} then failed the task`))) : [el('li', {}, 'No dead ends recorded.')]));
+  S.fixList = rep.fixes.map((f) => `- [ ] ${f.fix}\n      ${f.why}${hinted(f)}; ${f.ants} ant run${f.ants === 1 ? '' : 's'} met it, ${f.deaths} then failed the task`);
   // Cost per success over EVERY recorded run of this task on these docs (both versions), from the track record.
   const per = new Map();
   for (const r of rep.record ?? []) { const m = per.get(r.model) ?? per.set(r.model, { model: r.model, runs: 0, solved: 0, stopped: 0, est_usd: 0 }).get(r.model); m.runs += r.runs; m.solved += r.solved; m.stopped += r.stopped; m.est_usd += r.est_usd; }
@@ -255,7 +318,7 @@ function renderReport() {
   $('cps-note').textContent = `Every recorded run of this task on ${siteName(baseSlug(d.race.site_slug))}, before and after the fix, including one-ant test runs. Spend ÷ solves.`;
   const credUrl = String(d.prices?.credits_source ?? '').match(/https?:\/\/\S+/)?.[0];
   $('sources').replaceChildren(`Estimated cost = provider-reported tokens × list price (${d.prices?.source ?? 'data/prices.json'}, fetched ${d.prices?.fetched ?? '?'}). 1 USD of AI Gateway use = ${cpu} Netlify credits (`,
-    credUrl ? el('a', { href: credUrl, rel: 'noopener' }, 'Netlify AI Gateway docs') : 'Netlify docs', '). Graded against the task\'s facts; the model\'s own claim never counts.');
+    credUrl ? el('a', { href: credUrl, rel: 'noopener' }, 'Netlify AI Gateway docs') : 'Netlify docs', '). Graded against the task\'s facts; the model\'s own claim never counts. Grading looks for each fact as text in the final answer, so it cannot tell an answer that gives a fact from one that warns against it. Each ant reads what an agent without JavaScript gets: a page\'s first 350 words and its first 25 links. The ants\' instructions mention that many docs sites publish /llms.txt, as many agent prompts do, so asking for it is prompted, not discovered.');
 }
 
 // ---------- simulate fix ----------
@@ -263,17 +326,17 @@ function renderFix() {
   const d = S.replay, btn = $('fix'), note = $('fix-note');
   if (S.live) { btn.disabled = true; note.textContent = 'Watching a live race.'; return; }
   if (d.pair?.role === 'after') {
-    btn.disabled = false; btn.textContent = 'Simulate fix: generate llms.txt + Markdown twins';
-    note.textContent = 'Plays the recorded re-race: the same three models, the same task, on a copy of these docs with a generated llms.txt and a Markdown twin of every page. Nothing else changed.';
+    btn.hidden = false; btn.disabled = false; btn.textContent = 'Replay the race on the fixed docs';
+    note.textContent = 'A recorded re-race: the same three models and task, on a copy of these docs that adds a Markdown twin of every page and an llms.txt. The pages keep their text and links.';
   } else if (d.pair?.role === 'before') {
-    btn.disabled = false; btn.textContent = 'Back to the docs as they are';
+    btn.hidden = false; btn.disabled = false; btn.textContent = 'Back to the docs as they are';
     // what the ants actually used, counted from this race's steps
     const used = (re) => new Set(d.steps.filter((s) => (s.tool === 'open' || s.tool === 'follow' || s.tool === 'answer') && re.test(s.path || s.arg || '')).map((s) => s.ant)).size;
     const n = d.ants.length;
-    note.textContent = `This copy adds /llms.txt and a Markdown twin of every page (green); the pages themselves are unchanged. In this race ${used(/\/llms\.txt$/)} of ${n} ants opened llms.txt and ${used(/\.md$/)} of ${n} read or cited a Markdown twin.`;
+    note.textContent = `This copy adds a Markdown twin of every page (green squares; made from the JavaScript-rendered text when a page has none without it) and /llms.txt; the pages keep their text and links. In this race ${used(/\.md$/)} of ${n} ants read or cited a Markdown twin and ${used(/\/llms\.txt$/)} of ${n} opened llms.txt.`;
   } else {
-    btn.disabled = true; btn.textContent = 'Simulate fix: generate llms.txt + Markdown twins';
-    note.textContent = 'The re-race on the fixed copy has not been recorded yet for this race.';
+    btn.hidden = true; btn.disabled = true;
+    note.textContent = 'No re-race on a fixed copy has been recorded for this race yet.';
   }
 }
 async function goPair(role) {
@@ -281,22 +344,34 @@ async function goPair(role) {
   if (!d.pair) return;
   const want = d.pair.role === role ? d.pair.id : null;
   if (!want) return;
-  $('fix').disabled = true;
-  const r = await loadReplay(want);
-  show(r, { keepLayout: true });
+  $('fix').disabled = true; hideVerdict();
+  try { show(await loadReplay(want), { keepLayout: true }); }
+  catch (e) { $('fix').disabled = false; $('fix-note').textContent = `Could not load the recorded re-race (${e.message || e}). Try again in a moment.`; }
 }
+$('copy-fixes').addEventListener('click', async () => {
+  const d = S.replay, b = $('copy-fixes');
+  if (!d || !S.fixList?.length) return;
+  const md = [`## Docs fixes from Ant Farm: ${siteName(d.race.site_slug)}`, `Task the agents tried: ${d.race.task}`, '', ...S.fixList, '', `Ranked by ant deaths. Replay: ${location.origin}/?race=${d.race.id}`].join('\n');
+  let ok = false;
+  try { await navigator.clipboard.writeText(md); ok = true; } catch {
+    const t = el('textarea', { style: 'position:fixed;opacity:0' }); t.value = md; document.body.append(t); t.select();
+    try { ok = document.execCommand('copy'); } catch {} t.remove();
+  }
+  b.textContent = ok ? 'Copied as a Markdown checklist ✓' : 'Copy failed: select the list instead';
+  setTimeout(() => { b.textContent = 'Copy as a Markdown checklist'; }, 2500);
+});
 $('fix').addEventListener('click', () => goPair(S.replay?.pair?.role === 'after' ? 'after' : 'before'));
 for (const b of $('variant').querySelectorAll('button')) b.addEventListener('click', () => goPair(b.dataset.role));
 
 // ---------- controls ----------
 const setPlaying = (p) => { S.playing = p; $('play').textContent = p ? '❚❚' : '▶'; $('play').setAttribute('aria-label', p ? 'Pause' : 'Play'); };
-$('play').addEventListener('click', () => { if (S.ended) { S.vt = 0; S.ended = false; } setPlaying(!S.playing); });
-$('restart').addEventListener('click', () => { S.vt = 0; S.ended = false; setPlaying(true); });
+$('play').addEventListener('click', () => { if (S.ended) { S.vt = 0; S.ended = false; } hideVerdict(); setPlaying(!S.playing); });
+$('restart').addEventListener('click', () => { S.vt = 0; S.ended = false; hideVerdict(); setPlaying(true); });
 for (const b of document.querySelectorAll('.speed button')) b.addEventListener('click', () => {
   S.speed = Number(b.dataset.speed);
   for (const x of document.querySelectorAll('.speed button')) x.setAttribute('aria-pressed', String(x === b));
 });
-$('scrub').addEventListener('input', (e) => { if (S.live) return; S.vt = (e.target.value / 1000) * (S.tl.duration + 1); S.ended = false; S.forceCards = true; });
+$('scrub').addEventListener('input', (e) => { if (S.live) return; hideVerdict(); S.vt = (e.target.value / 1000) * (S.tl.duration + 1); S.ended = false; S.forceCards = true; });
 // Keyboard: Space plays/pauses (also on the scrubber); Left/Right step to the previous/next recorded step.
 document.addEventListener('keydown', (e) => {
   const t = document.activeElement, onRange = t?.id === 'scrub';
@@ -317,7 +392,7 @@ function frame(now) {
     if (S.live) S.vt = (performance.now() - S.live.t0) / 1000;
     else if (S.playing) {
       S.vt += dt * S.speed;
-      if (S.vt >= S.tl.duration + 1) { S.vt = S.tl.duration + 1; S.ended = true; S.forceCards = true; setPlaying(false); }
+      if (S.vt >= S.tl.duration + 1) { S.vt = S.tl.duration + 1; S.ended = true; S.forceCards = true; setPlaying(false); showVerdict(); }
     }
     applyUpTo(S.vt);
     stage.draw(S.vt, S.ants);
@@ -347,7 +422,7 @@ async function startLive(id) {
       await sleep(800);
       const fin = await loadReplay(id);
       S.live = null; show(fin, { autoplay: false });
-      S.vt = S.tl.duration + 1; S.ended = true; S.forceCards = true; setPlaying(false);
+      S.vt = S.tl.duration + 1; S.ended = true; S.forceCards = true; setPlaying(false); showVerdict();
       status.textContent = '';
     },
   });
