@@ -8,6 +8,10 @@ const SHORT = { empty_js: 'needs JavaScript', dead_link: '404', not_found: '404'
 const RED = '#ff5a4f', SAND = '#eadcbf', GREEN = '#86e08a';
 const TRAVEL = 0.9; // seconds of race time an ant spends walking to its next page
 const ease = (u) => (u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2);
+const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+const mix = (a, b, f) => { const p = hex(a), q = hex(b); return `rgb(${p.map((v, i) => Math.round(v + (q[i] - v) * f)).join(',')})`; };
+// each ant walks a lane a few pixels off the page centres, so three ants on one page stay three ants
+const LANE = { cheap: [-5, -3], mid: [0, 5], top: [5, -3] };
 
 const label = (path, root) => {
   const k = keyOf(path), r = keyOf(root);
@@ -62,6 +66,7 @@ export class Stage {
     const padX = narrow ? 30 : 56, top = narrow ? 34 : 44, bottom = narrow ? 70 : 84;
     const s = Math.min((this.w - padX * 2) / Math.max(1, maxX - minX), (this.h - top - bottom) / Math.max(1, maxY - minY), 3.2);
     this.s = s;
+    this.antScale = Math.max(0.85, Math.min(1.45, Math.min(this.w, this.h * 1.6) / 640));
     this.ox = (this.w - (maxX - minX) * s) / 2 - minX * s;
     this.oy = top + (this.h - top - bottom - (maxY - minY) * s) / 2 - minY * s;
   }
@@ -80,6 +85,7 @@ export class Stage {
     const g = L.getContext('2d');
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, this.w, this.h);
+    this.sand(g);
     const E = this.graph.edges.length;
     g.strokeStyle = `rgba(234,220,191,${Math.max(0.025, Math.min(0.12, 1 / Math.sqrt(E + 1)))})`;
     g.lineWidth = 1;
@@ -97,32 +103,64 @@ export class Stage {
     }
     g.stroke(); g.setLineDash([]);
     const many = this.nodes.length > 70;
-    this.labelRects = [];
     for (const n of this.nodes) {
       const x = this.X(n.x), y = this.Y(n.y);
       g.beginPath();
       if (n.kind === 'llms') { g.moveTo(x, y - 7); g.lineTo(x + 7, y); g.lineTo(x, y + 7); g.lineTo(x - 7, y); g.closePath(); g.fillStyle = GREEN; g.fill(); }
       else if (n.kind === 'twin') { g.rect(x - 2.4, y - 2.4, 4.8, 4.8); g.fillStyle = 'rgba(134,224,138,.85)'; g.fill(); }
       else if (n.kind === 'missing') { g.setLineDash([2, 2]); g.arc(x, y, n.r, 0, Math.PI * 2); g.strokeStyle = 'rgba(234,220,191,.45)'; g.stroke(); g.setLineDash([]); }
-      else if (n.jsOnly) { g.arc(x, y, n.r, 0, Math.PI * 2); g.lineWidth = 1.6; g.strokeStyle = SAND; g.stroke(); g.lineWidth = 1; }
+      else if (n.jsOnly) { g.arc(x, y, n.r, 0, Math.PI * 2); g.fillStyle = '#100e0a'; g.fill(); g.lineWidth = 1.6; g.strokeStyle = SAND; g.stroke(); g.lineWidth = 1; }
       else { g.arc(x, y, n.r, 0, Math.PI * 2); g.fillStyle = n.orphan ? 'rgba(234,220,191,.55)' : SAND; g.fill(); }
       if (n.id === this.pos.root) { g.beginPath(); g.arc(x, y, n.r + 4, 0, Math.PI * 2); g.strokeStyle = 'rgba(234,220,191,.7)'; g.lineWidth = 1.4; g.stroke(); g.lineWidth = 1; }
       if (n.orphan && n.kind === 'page') { g.beginPath(); g.setLineDash([1.5, 2.5]); g.arc(x, y, n.r + 3.5, 0, Math.PI * 2); g.strokeStyle = 'rgba(234,220,191,.5)'; g.stroke(); g.setLineDash([]); }
-      if (!many && n.kind !== 'twin') {
-        g.font = `${n.name === 'home' ? 600 : 400} 10.5px ui-sans-serif, system-ui, sans-serif`;
-        g.fillStyle = n.kind === 'llms' ? GREEN : 'rgba(234,220,191,.62)';
-        const lw = g.measureText(n.name).width;
-        const lx = Math.max(lw / 2 + 3, Math.min(this.w - lw / 2 - 3, x)); // keep labels inside the stage
-        g.textAlign = 'center'; g.fillText(n.name, lx, y + n.r + 12); this.labelRects.push({ x: lx - lw / 2, y: y + n.r + 3, w: lw, h: 11 });
-      }
     }
+    // labels: the pages the ants touched first, then the rest; each takes the first free spot (below, above, right,
+    // left) clear of every node and label already placed. On a phone only the touched pages are named.
+    this.labelRects = [];
+    if (many) return;
+    const touched = new Set();
+    for (const e of this.tl?.events ?? []) { if (e.node != null) touched.add(e.node); if (e.cited != null) touched.add(e.cited); }
+    const narrow = this.w < 560;
+    const dots = this.nodes.map((n) => ({ x: this.X(n.x) - n.r - 1, y: this.Y(n.y) - n.r - 1, w: 2 * n.r + 2, h: 2 * n.r + 2 }));
+    const rank = (n) => (n.id === this.pos.root ? 0 : touched.has(n.id) ? 1 : n.kind === 'llms' ? 1 : 2);
+    const queue = this.nodes.filter((n) => n.kind !== 'twin').sort((a, b) => rank(a) - rank(b) || b.r - a.r);
+    const clash = (r) => [...this.labelRects, ...dots].some((o) => r.x < o.x + o.w && r.x + r.w > o.x && r.y < o.y + o.h && r.y + r.h > o.y);
+    for (const n of queue) {
+      const must = rank(n) < 2;
+      if (narrow && !must) continue;
+      const x = this.X(n.x), y = this.Y(n.y);
+      g.font = `${n.name === 'home' ? 650 : must ? 520 : 420} ${narrow ? 10 : 10.5}px "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif`;
+      const lw = g.measureText(n.name).width, lh = 11;
+      const spots = [[x - lw / 2, y + n.r + 3], [x - lw / 2, y - n.r - 3 - lh], [x + n.r + 4, y - lh / 2], [x - n.r - 4 - lw, y - lh / 2]]
+        .map(([lx, ly]) => ({ x: Math.max(3, Math.min(this.w - lw - 3, lx)), y: ly, w: lw, h: lh }));
+      const spot = spots.find((r) => !clash(r)) ?? (must && (!narrow || n.id === this.pos.root) ? spots[0] : null);
+      if (!spot) continue;
+      g.fillStyle = n.kind === 'llms' ? GREEN : must ? 'rgba(234,220,191,.82)' : 'rgba(234,220,191,.5)';
+      g.textAlign = 'left'; g.fillText(n.name, spot.x, spot.y + 9);
+      this.labelRects.push({ ...spot, must });
+    }
+  }
+
+  /** The world: an ant farm's glass. Faint sand strata and grain (seeded, so every repaint is the same), lit from the top. */
+  sand(g) {
+    const { w, h } = this;
+    let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 9; i++) {
+      const y0 = h * (0.08 + i * 0.11), amp = 6 + rnd() * 10, ph = rnd() * 6, fq = 1.5 + rnd() * 2;
+      g.beginPath(); g.moveTo(0, h);
+      for (let x = 0; x <= w; x += 16) g.lineTo(x, y0 + Math.sin(x / w * Math.PI * fq + ph) * amp);
+      g.lineTo(w, h); g.closePath();
+      g.fillStyle = `rgba(${i % 2 ? '244,193,82' : '160,120,60'},${0.012 + rnd() * 0.012})`; g.fill();
+    }
+    const n = Math.round((w * h) / 1400);
+    for (let i = 0; i < n; i++) { g.fillStyle = `rgba(234,220,191,${0.03 + rnd() * 0.05})`; g.fillRect(rnd() * w, rnd() * h, 1, 1); }
   }
 
   /** Ant state at time vt: position, heading, trail of visited points with their visit times. */
   antAt(ant, vt) {
     const evs = this.tl.eventsFor(ant).filter((e) => e.node != null || e.ghost);
     const start = this.at(this.pos.root, null);
-    let from = start, fromT = 0, cur = start, heading = 0;
+    let from = start, fromT = 0, cur = start, heading = 0, moving = false;
     const trail = [{ ...start, t: 0 }];
     for (const e of evs) {
       const p = this.at(e.node, e.ghost);
@@ -132,12 +170,14 @@ export class Stage {
       if (vt > leave) {
         const u = ease((vt - leave) / Math.max(0.01, e.t - leave));
         cur = { x: from.x + (p.x - from.x) * u, y: from.y + (p.y - from.y) * u };
-        heading = Math.atan2(p.y - from.y, p.x - from.x);
+        heading = Math.atan2(p.y - from.y, p.x - from.x); moving = true;
         trail.push({ ...cur, t: vt });
       }
       break;
     }
-    return { cur, heading, trail };
+    const [lx, ly] = (LANE[ant] ?? [0, 0]).map((v) => v * (this.antScale ?? 1));
+    const off = (p) => ({ ...p, x: p.x + lx, y: p.y + ly });
+    return { cur: off(cur), heading, trail: trail.map(off), moving };
   }
 
   draw(vt, ants) {
@@ -184,20 +224,27 @@ export class Stage {
       g.fillStyle = grd; g.beginPath(); g.arc(p.x, p.y, r + 8, 0, Math.PI * 2); g.fill();
       g.strokeStyle = RED; g.lineWidth = 1.6; g.beginPath(); g.arc(p.x, p.y, 7, 0, Math.PI * 2); g.stroke(); g.lineWidth = 1;
     }
-    for (const [, d] of dead) { const p = this.at(d.e.node, d.e.ghost); if (p) this.tag(g, p.x, p.y - 16, d.text, RED, '#1a0606', d.ants, false, 'center', -1); }
+    for (const [, d] of dead) { const p = this.at(d.e.node, d.e.ghost); if (p) this.tag(g, p.x, p.y - 16, d.text, RED, '#1a0606', d.ants, false, 'center', -1, true); }
 
-    // trails + ants
-    for (const ant of ants) {
-      const { cur, heading, trail } = this.antAt(ant, vt);
+    // trails (a pheromone line: faint thread + dots, fading with age), then the ants on top
+    const drawn = ants.map((ant) => ({ ant, ...this.antAt(ant, vt) }));
+    g.lineCap = 'round';
+    for (const { ant, trail } of drawn) {
       const col = COLORS[ant] ?? SAND;
       for (let i = 1; i < trail.length; i++) {
-        const age = vt - trail[i].t;
-        g.strokeStyle = col; g.globalAlpha = Math.max(0.16, 0.85 - age * 0.06); g.lineWidth = 2.2;
+        const age = vt - trail[i].t, a = Math.max(0.18, 0.9 - age * 0.05);
+        g.strokeStyle = col;
+        g.globalAlpha = a * 0.28; g.lineWidth = 1.2; g.setLineDash([]);
+        g.beginPath(); g.moveTo(trail[i - 1].x, trail[i - 1].y); g.lineTo(trail[i].x, trail[i].y); g.stroke();
+        g.globalAlpha = a; g.lineWidth = 2.6; g.setLineDash([0.01, 6.5]); g.lineDashOffset = 0;
         g.beginPath(); g.moveTo(trail[i - 1].x, trail[i - 1].y); g.lineTo(trail[i].x, trail[i].y); g.stroke();
       }
-      g.globalAlpha = 1; g.lineWidth = 1;
-      this.drawAnt(g, cur.x, cur.y, heading, col);
+      g.setLineDash([]); g.globalAlpha = 1; g.lineWidth = 1;
     }
+    g.lineCap = 'butt';
+    // a finished ant sinks below the moving ones
+    const order = (d) => (this.antState(d.ant, vt, d.moving).kind === 'dead' ? 0 : 1);
+    for (const d of drawn.sort((p, q) => order(p) - order(q))) this.drawAnt(g, d.cur.x, d.cur.y, d.heading, COLORS[d.ant] ?? SAND, this.antState(d.ant, vt, d.moving), vt);
 
     // answers: one chip per page and result, with a dot per ant (graded outcome, never the model's own claim)
     const flags = new Map();
@@ -212,28 +259,82 @@ export class Stage {
       const p = this.at(f.e.cited) ?? this.antAt(f.e.ant, vt).cur;
       const ok = f.out.outcome === 'solved';
       const lab = narrow ? (ok ? 'solved' : f.out.label.replace(/^missing (\d+) of (\d+) facts$/, '$1/$2 facts missing')) : f.out.label;
-      this.tag(g, p.x + 12, p.y + 6, `${ok ? '✓' : '✕'} ${lab}`, ok ? GREEN : COLORS[f.ants[0]], '#0d0b08', f.ants, true, 'left', 1, true);
+      this.tag(g, p.x + 12, p.y + 6, `${ok ? '✓' : '✕'} ${lab}`, ok ? GREEN : COLORS[f.ants[0]], '#0d0b08', f.ants, true, 'left', 1, 'all');
     }
     if (this.hover) { const p = this.at(this.hover.id); g.strokeStyle = SAND; g.beginPath(); g.arc(p.x, p.y, this.hover.r + 4, 0, Math.PI * 2); g.stroke(); }
   }
 
-  drawAnt(g, x, y, a, col) {
-    g.save(); g.translate(x, y); g.rotate(a);
-    g.shadowColor = col; g.shadowBlur = 12; g.fillStyle = col;
-    for (const [dx, r] of [[5, 2.4], [0.5, 2.1], [-4.6, 3.3]]) { g.beginPath(); g.arc(dx, 0, r, 0, Math.PI * 2); g.fill(); }
-    g.shadowBlur = 0; g.strokeStyle = col; g.lineWidth = 0.9;
-    for (const s of [-1, 1]) for (const dx of [-1.5, 0.5, 2.5]) { g.beginPath(); g.moveTo(dx, 0); g.lineTo(dx - 1.5, s * 4.6); g.stroke(); }
+  /** What an ant is doing at vt, from its own events: walking, stumbling on a dead end (red for a moment), or finished.
+   *  Finished = its graded outcome (never the model's claim): solved → green, not solved → it dies where it stopped. */
+  antState(ant, vt, moving) {
+    const evs = this.tl.eventsFor(ant).filter((e) => e.t <= vt);
+    const out = this.outcomes[ant];
+    const ans = evs.find((e) => e.tool === 'answer');
+    const endT = ans ? ans.t : out && vt >= this.tl.duration ? this.tl.duration : null;
+    if (endT != null && out) return { kind: out.solved ? 'solved' : 'dead', since: vt - endT };
+    const hit = [...evs].reverse().find((e) => DEAD[e.kind]);
+    if (hit && vt - hit.t < 1.6) return { kind: 'stumble', since: vt - hit.t, moving };
+    return { kind: moving ? 'walk' : 'read', since: 0, moving };
+  }
+
+  /** An ant, drawn: gaster, petiole, thorax, head, elbowed antennae, six legs in a tripod gait. */
+  drawAnt(g, x, y, a, col, st, vt) {
+    const k = this.antScale ?? 1;
+    const now = Date.now() / 1000;
+    let body = col, glow = col, rot = a, curl = 0, legSwing = 0, ant = 0;
+    if (st.kind === 'walk' || (st.kind === 'stumble' && st.moving)) legSwing = Math.sin(vt * 16);
+    if (st.kind === 'read') ant = Math.sin(now * 3.1) * 0.35;
+    if (st.kind === 'stumble') { const f = Math.max(0, 1 - st.since / 1.6); body = mix(col, RED, Math.min(1, f * 1.6)); glow = RED; x += Math.sin(st.since * 55) * 1.6 * f; }
+    if (st.kind === 'dead') { const f = Math.min(1, st.since / 0.7); body = mix(col, '#7d231c', f); glow = '#000000'; rot = a + 0.9 * ease(f); curl = f; }
+    if (st.kind === 'solved') { const f = Math.min(1, st.since / 0.5); body = mix(col, GREEN, f); glow = GREEN; ant = Math.sin(now * 5) * 0.5 * f; }
+
+    // a burst where the ant finished: green ring for a solve, red puff for a death
+    if ((st.kind === 'solved' || st.kind === 'dead') && st.since < 1.3) {
+      const u = st.since / 1.3;
+      g.strokeStyle = st.kind === 'solved' ? GREEN : RED; g.globalAlpha = (1 - u) * 0.9; g.lineWidth = 2 * (1 - u) + 0.5;
+      g.beginPath(); g.arc(x, y, 8 + 34 * ease(u) * k, 0, Math.PI * 2); g.stroke();
+      if (st.kind === 'solved') { g.beginPath(); g.arc(x, y, 4 + 20 * ease(u) * k, 0, Math.PI * 2); g.stroke(); }
+      g.globalAlpha = 1; g.lineWidth = 1;
+    }
+    g.save(); g.translate(x, y); g.rotate(rot); g.scale(k, k);
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    // legs: [hip x, knee, foot] per pair; tripod gait = front+back on one side swing with the middle on the other
+    const legs = [[1.6, [3.4, 3.4], [6.2, 6.0]], [0.4, [0.8, 3.9], [0.4, 7.2]], [-0.8, [-2.0, 3.6], [-5.2, 6.4]]];
+    g.strokeStyle = st.kind === 'dead' ? '#ff8a80' : body; g.lineWidth = 1.05;
+    for (const side of [-1, 1]) legs.forEach(([hx, [kx, ky], [fx, fy]], i) => {
+      const ph = ((i % 2 === 0) === (side === 1) ? 1 : -1) * legSwing;
+      g.beginPath();
+      if (curl) { // dead: legs fold in, tips curl
+        const c = curl;
+        g.moveTo(hx, 0); g.quadraticCurveTo(hx + (kx - hx) * (1 - c * 0.4), side * (ky * (1 - c * 0.35)), hx + (fx - hx) * (1 - c * 0.75), side * fy * (1 - c * 0.62));
+      } else { g.moveTo(hx, 0); g.lineTo(kx + ph * 0.9, side * ky); g.lineTo(fx + ph * 2.2, side * fy); }
+      g.stroke();
+    });
+    // antennae (elbowed); they droop on a dead ant
+    g.lineWidth = 0.9;
+    for (const side of [-1, 1]) {
+      const w = side * ant, droop = curl * 1.8;
+      g.beginPath(); g.moveTo(5.6, side * 0.8); g.lineTo(8.2 - droop, side * (2.4 + droop * 0.6) + w); g.lineTo(10.8 - droop * 2, side * (1.6 + droop) + w * 1.6); g.stroke();
+    }
+    g.shadowColor = glow; g.shadowBlur = st.kind === 'dead' ? 6 : 10; g.fillStyle = body;
+    const segs = [[-5.4, 4.4, 3.2], [-2.0, 0.9, 0.8], [0.6, 2.6, 1.7], [4.6, 2.2, 2.0]];
+    for (const [cx, rx, ry] of segs) { g.beginPath(); g.ellipse(cx, 0, rx, ry, 0, 0, Math.PI * 2); g.fill(); }
+    if (st.kind === 'dead') { g.shadowBlur = 0; g.strokeStyle = '#ff8a80'; g.lineWidth = 0.7; for (const [cx, rx, ry] of segs) { g.beginPath(); g.ellipse(cx, 0, rx, ry, 0, 0, Math.PI * 2); g.stroke(); } }
+    g.shadowBlur = 0;
+    // a sheen on the gaster so the body reads as a body, not a dot
+    g.fillStyle = 'rgba(255,255,255,.22)'; g.beginPath(); g.ellipse(-5.9, -1.2, 1.9, 0.9, -0.2, 0, Math.PI * 2); g.fill();
     g.restore();
   }
 
   /** A label chip. Chips never overlap each other: a chip that would land on one already drawn this frame moves
    *  away by its own height (up for dead-end tags, down for answer chips), and flips direction at the stage edge. */
   tag(g, x, y, text, bg, fg, dots = [], outline = false, align = 'center', dir = 1, avoidLabels = false) {
-    g.font = '600 10.5px ui-sans-serif, system-ui, sans-serif';
+    g.font = '600 10.5px "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif';
     const w = g.measureText(text).width + 12 + dots.length * 8, h = 17;
     let left = Math.max(4, Math.min(this.w - w - 4, align === 'left' ? x : x - w / 2));
     let top = Math.max(4, Math.min(this.h - h - 4, y - h / 2));
-    const obstacles = avoidLabels ? [...(this.placed ?? []), ...(this.labelRects ?? [])] : (this.placed ?? []);
+    const labels = (this.labelRects ?? []).filter((r) => avoidLabels === 'all' || r.must);
+    const obstacles = avoidLabels ? [...(this.placed ?? []), ...labels] : (this.placed ?? []);
     const hits = (t) => obstacles.some((r) => left < r.x + r.w + 2 && left + w + 2 > r.x && t < r.y + r.h + 2 && t + h + 2 > r.y);
     for (let i = 0; i < 8 && hits(top); i++) {
       let next = top + dir * (h + 3);

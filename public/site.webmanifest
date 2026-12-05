@@ -1,0 +1,14 @@
+{
+  "name": "Ant Farm",
+  "short_name": "Ant Farm",
+  "description": "Watch three AI agents try a task on your docs through Netlify AI Gateway, and see where each one gets lost.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0d0b08",
+  "theme_color": "#0d0b08",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

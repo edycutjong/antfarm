@@ -196,6 +196,12 @@ test('replay data: graph (pages, twins, llms.txt), before/after pairing that ski
   const twin = g.nodes.find((n) => n.kind === 'twin' && n.path.endsWith('/networking/tls.md')); // (the JS-only page has no twin here: no JS render in this crawl)
   assert.equal(g.nodes.find((n) => n.id === twin.twin_of).path, '/acme/networking/tls');
   assert.ok(g.edges.length > 0 && g.edges.every(([a, b]) => a !== b));
+  // the fix as a file: the stored llms.txt of the copy is served verbatim; a site without one gives null
+  const llms = await S.getLlmsTxt('acme+fix');
+  assert.equal(llms.text, copy.llms);
+  assert.match(llms.path, /\/llms\.txt$/);
+  assert.ok(llms.text.split('\n').filter((l) => l.startsWith('- [')).length >= 20, 'one line per page with text');
+  assert.equal(await S.getLlmsTxt('acme'), null);
 
   const run = async (id, siteId, mode, outcome, usd) => {
     await S.saveRace({ id, site_id: siteId, task_id: task.id, task: task.prompt, mode });

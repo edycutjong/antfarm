@@ -15,6 +15,10 @@ const el = (tag, attrs = {}, ...kids) => {
   for (const k of kids.flat()) if (k != null && k !== false) n.append(k instanceof Node ? k : String(k));
   return n;
 };
+const SVGNS = 'http://www.w3.org/2000/svg';
+const svgEl = (tag, attrs = {}) => { const n = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
+/** The ant glyph (the <symbol id="ant"> in index.html), coloured by currentColor. */
+const antGlyph = (cls = 'glyph') => { const s = svgEl('svg', { class: cls, viewBox: '0 0 32 32', 'aria-hidden': 'true' }); s.append(svgEl('use', { href: '#ant' })); return s; };
 const fmtInt = (n) => Number(n || 0).toLocaleString('en-US');
 const fmtUsd = (x) => { x = Number(x) || 0; return '$' + (x === 0 ? '0' : x < 0.001 ? x.toFixed(6) : x < 0.1 ? x.toFixed(4) : x.toFixed(3)); };
 const median = (xs) => { const v = xs.filter((x) => x > 0).sort((a, b) => a - b); return v.length ? (v.length % 2 ? v[(v.length - 1) / 2] : (v[v.length / 2 - 1] + v[v.length / 2]) / 2) : 0; };
@@ -76,7 +80,7 @@ function show({ d, src }, { keepLayout = false, autoplay = true } = {}) {
   S.vt = 0; S.applied = -1; S.logCount = 0; S.ended = false; S.playing = autoplay;
   $('log').textContent = '';
   hideVerdict();
-  renderHead(); renderMeta(); renderCards(); renderReport(); renderFix();
+  renderHead(); renderMeta(); renderCards(); renderReport(); renderFix(); renderTicks(); renderFixFile();
   if (d.pair && !S.live) loadReplay(d.pair.id, { quiet: true }).catch(() => {});
   Object.assign(AF, { race: d.race.id, site: d.race.site_slug, source: src, events: S.tl.events.length, duration: +S.tl.duration.toFixed(2), nodes: d.graph.nodes.length });
   const u = new URL(location.href);
@@ -94,10 +98,18 @@ function renderHead() {
   const { cur } = pairRaces();
   const done = cur?.lines?.length && cur.lines.every((l) => l.outcome);
   const k = done ? cur.lines.filter((l) => l.solved).length : 0, n = cur?.lines?.length ?? 0;
-  $('race-title').textContent = S.live || !done ? `${siteName(d.race.site_slug)} · ${pages} pages${acme ? ' (a test site)' : ''}`
-    : d.pair?.role === 'before' ? `With Markdown twins + llms.txt: ${k} of ${n} solved it` : `${k} of ${n} AI agents solved this docs task`;
+  const hl = el('em', { class: 'hl ' + (k === n ? 'ok' : k ? 'mid' : 'no') }, `${k} of ${n}`);
+  $('race-title').replaceChildren(...(S.live || !done ? [`${siteName(d.race.site_slug)} · ${pages} pages${acme ? ' (a test site)' : ''}`]
+    : d.pair?.role === 'before' ? ['With Markdown twins + llms.txt: ', hl, ' solved it'] : [hl, ' AI agents solved this docs task']));
   const provs = [...new Set(d.ants.map((a) => PROVIDER[a.provider] ?? a.provider))];
-  $('site').replaceChildren(...(S.live ? [] : [el('b', {}, 'Through Netlify AI Gateway: '), `${fmtInt(d.steps.length)} model calls to ${provs.join(', ').replace(/, ([^,]*)$/, ' and $1')} · median ${fmtSec(median(d.steps.map((x) => x.ms)))} each · no provider keys in our code`]));
+  const chip = (cls, ...kids) => el('span', { class: 'chip ' + cls }, ...kids);
+  $('site').replaceChildren(...(S.live ? [] : [
+    el('span', { class: 'gwb' }, el('i'), 'Through Netlify AI Gateway'),
+    chip('', el('b', {}, fmtInt(d.steps.length)), ' model calls'),
+    chip('', `to ${provs.join(', ').replace(/, ([^,]*)$/, ' and $1')}`),
+    chip('opt-hide', 'median ', el('b', {}, fmtSec(median(d.steps.map((x) => x.ms)))), ' each'),
+    chip('key', el('b', {}, '0'), ' provider keys in our code'),
+  ]));
   $('task').replaceChildren(el('b', {}, 'Task: '), d.race.task);
   const v = $('variant');
   v.hidden = !d.pair;
@@ -126,11 +138,13 @@ function renderMeta() {
   const item = (k, v, cls = '') => el('div', { class: cls }, el('dt', {}, k), el('dd', {}, v));
   $('meta').replaceChildren(
     item(d.pair?.role === 'before' ? 'Re-race recorded' : 'Recorded', fmtWhen(d.race.started_at)),
-    item('Site', `${siteName(d.race.site_slug)} · ${d.graph.nodes.filter((n) => n.kind === 'page').length} pages${baseSlug(d.race.site_slug) === 'acme' ? ' (a test site written for this app, with common docs failures built in on purpose)' : ''}`),
+    item('Site', `${siteName(d.race.site_slug)} · ${d.graph.nodes.filter((n) => n.kind === 'page').length} pages${baseSlug(d.race.site_slug) === 'acme' ? ' · a test site, failures built in on purpose' : ''}`),
     item('Tokens', `${fmtInt(tot.in_tokens)} in · ${fmtInt(tot.out_tokens)} out`),
     item('Cost', `${fmtUsd(tot.est_usd)} est. (≈${(tot.est_usd * cpu).toFixed(1)} credits)`),
-    ...(d.race.site_pages ? [item('Crawl', crawlLine(d.race, d.graph), 'crawl')] : []),
     item('Data', S.src === 'db' ? 'Netlify Database' : 'snapshot of the database rows (Server waking)', 'src' + (S.src === 'db' ? '' : ' snap')),
+    ...(d.race.site_pages ? [el('div', { class: 'crawl' }, el('details', {}, el('summary', {}, 'Crawl and site'),
+      el('p', {}, el('b', {}, 'Crawl: '), crawlLine(d.race, d.graph)),
+      baseSlug(d.race.site_slug) === 'acme' ? el('p', {}, 'Acme Cloud is a test site written for this app, with four common docs failures built in on purpose: the canonical page renders only with JavaScript, an old guide with no links to it gives outdated values, two help pages send you to each other, and a renamed page leaves a dead link. Its pages are public at ', el('a', { href: '/acme/' }, '/acme/'), '.') : ''))] : []),
   );
 }
 
@@ -145,7 +159,7 @@ function renderCards() {
   $('ants').replaceChildren(...S.ants.map((ant) => {
     const a = d.ants.find((x) => x.ant === ant);
     return el('article', { class: 'ant', id: `ant-${ant}`, style: `--c:${COLORS[ant]}` },
-      el('header', {}, el('span', { class: 'tier' }, ant), el('span', { class: 'model' }, a.model), el('span', { class: 'prov', title: `${PROVIDER[a.provider] ?? a.provider} through Netlify AI Gateway · ${priceLine(a.model)}` }, el('span', { class: 'pv' }, PROVIDER[a.provider] ?? a.provider), el('span', { class: 'pr' }, ` · ${priceLine(a.model)}`))),
+      el('header', {}, antGlyph(), el('span', { class: 'tier' }, ant), el('span', { class: 'model' }, a.model), el('span', { class: 'prov', title: `${PROVIDER[a.provider] ?? a.provider} through Netlify AI Gateway · ${priceLine(a.model)}` }, el('span', { class: 'pv' }, PROVIDER[a.provider] ?? a.provider), el('span', { class: 'pr' }, ` · ${priceLine(a.model)}`))),
       el('p', { class: 'now' }, 'At the docs home page.'),
       el('dl', {}, el('dt', {}, 'hops'), el('dt', {}, 'tokens'), el('dt', {}, 'est. cost'), el('dt', { title: 'Median round trip of this ant\'s calls through Netlify AI Gateway, measured on the Server' }, 'per call'),
         el('dd', { 'data-k': 'hops' }, '0'), el('dd', { 'data-k': 'tok' }, '0'), el('dd', { 'data-k': 'usd' }, '$0'), el('dd', { 'data-k': 'ms' }, '–')),
@@ -154,14 +168,24 @@ function renderCards() {
 }
 
 const short = (p) => { const k = keyOf(p), r = keyOf(S.rootPath); return k === r ? '/ (home)' : k.startsWith(r + '/') ? k.slice(r.length) : k; };
+/** A page name that opens the page: only real pages (never a Markdown twin, llms.txt or a 404). Acme Cloud is served by this
+ *  site under /acme/ (the stored root URL names the draft it was crawled from), other docs sites at their own address. */
+function pageLink(path, text) {
+  const n = path ? S.nodesByKey?.get(keyOf(path)) : null;
+  if (!n || n.kind !== 'page') return text;
+  const acme = baseSlug(S.replay.race.site_slug) === 'acme';
+  let href;
+  try { href = acme ? new URL(n.path, location.origin).href : new URL(n.path, S.replay.race.root_url).href; } catch { return text; }
+  return el('a', { href, target: '_blank', rel: 'noopener' }, text);
+}
 function describe(e) {
   const s = e.step;
   if (e.tool === 'search') return [`search “${s.arg}” → `, e.hits.length ? `${e.hits.length} hits: ${String(s.note).split(/\s+/).filter(Boolean).map(short).join(', ')}` : el('span', { class: 'bad' }, 'no hits')];
   if (e.tool === 'open' || e.tool === 'follow') {
-    const where = s.path ? short(s.path) : short(pathKey(s.arg));
-    return [`${e.tool} ${where}`, DEAD[e.kind] ? el('span', { class: 'bad' }, ` → ${deadWhy(e)}`) : ''];
+    const p = s.path || pathKey(s.arg), where = short(p);
+    return [`${e.tool} `, pageLink(p, where), DEAD[e.kind] ? el('span', { class: 'bad' }, ` → ${deadWhy(e)}`) : ''];
   }
-  if (e.tool === 'answer') return [el('span', { class: 'ans' }, `answer, citing ${s.arg ? short(pathKey(s.arg)) : '(nothing)'}: `), `“${String(s.note).slice(0, 160)}${String(s.note).length > 160 ? '…' : ''}”`];
+  if (e.tool === 'answer') return [el('span', { class: 'ans' }, 'answer, citing ', s.arg ? pageLink(pathKey(s.arg), short(pathKey(s.arg))) : '(nothing)', ': '), `“${String(s.note).slice(0, 160)}${String(s.note).length > 160 ? '…' : ''}”`];
   return [`${e.tool}: `, el('span', { class: 'bad' }, s.note || e.kind)];
 }
 
@@ -183,10 +207,15 @@ function applyUpTo(vt) {
     card.querySelector('[data-k=hops]').textContent = `${mine.length} / 15`;
     card.querySelector('[data-k=tok]').textContent = `${fmtInt(tin)} in · ${fmtInt(tout)} out`;
     card.querySelector('[data-k=usd]').textContent = fmtUsd(usd);
+    const vt = S.vt;
     const ms = median(mine.map((e) => e.step.ms));
     card.querySelector('[data-k=ms]').textContent = ms ? fmtSec(ms) : '–';
     const last = mine[mine.length - 1];
     card.querySelector('.now').replaceChildren(...(last ? describe(last) : ['At the docs home page.']));
+    const stuck = last && DEAD[last.kind] && vt - last.t < 1.6;
+    card.classList.toggle('is-ok', !!(answered && out?.solved));
+    card.classList.toggle('is-dead', !!(answered && out && !out.solved));
+    card.classList.toggle('is-stuck', !!(!answered && stuck));
     const o = card.querySelector('.out');
     if (answered && out) {
       o.className = 'out ' + (out.solved ? 'ok' : 'no');
@@ -229,19 +258,21 @@ function showVerdict() {
   const k = solvedOf(cur), n = cur.lines.length;
   const v = $('verdict');
   const big = el('p', { class: 'v-big ' + (k === n ? 'ok' : k ? 'mid' : 'no') }, `${k} of ${n} solved it`);
+  const row = el('ul', { class: 'v-ants', 'aria-label': 'Each ant' }, ...cur.lines.slice().sort((a, b) => TIERS.indexOf(a.ant) - TIERS.indexOf(b.ant))
+    .map((l) => el('li', { class: l.solved ? 'ok' : 'no', style: `color:${COLORS[l.ant]}` }, antGlyph(''), el('b', {}, l.solved ? '✓' : '✕'), l.ant)));
   const close = el('button', { type: 'button', class: 'v-close', 'aria-label': 'Close' }, '×'); close.addEventListener('click', hideVerdict);
   const nw = (t) => el('span', { class: 'nw' }, t);
   const btn = (label, cls, fn) => { const b = el('button', { type: 'button', class: cls }, label); b.addEventListener('click', fn); return b; };
   if (after && !isAfter) {
-    v.replaceChildren(close, big, el('p', { class: 'v-sub' }, nw(`${fmtInt(cur.totals.steps)} steps`), ' · ', nw(`${fmtInt(totTok(cur))} tokens`), ' · ', nw(`${fmtUsd(cur.totals.est_usd)} est.`), ' · ', nw('on the docs as they are')),
+    v.replaceChildren(close, row, big, el('p', { class: 'v-sub' }, nw(`${fmtInt(cur.totals.steps)} steps`), ' · ', nw(`${fmtInt(totTok(cur))} tokens`), ' · ', nw(`${fmtUsd(cur.totals.est_usd)} est.`), ' · ', nw('on the docs as they are')),
       btn('Replay it on the fixed docs →', 'primary', () => goPair('after')),
       el('p', { class: 'v-small' }, 'A recorded re-race: the same three models and task, on a copy with a Markdown twin of every page and an llms.txt.'));
   } else if (after && isAfter) {
-    v.replaceChildren(close, big, el('p', { class: 'v-sub' }, nw(`Before the fix: ${solvedOf(before)} of ${before.lines.length}`), ' · ', nw(`steps ${fmtInt(before.totals.steps)} → ${fmtInt(cur.totals.steps)}`), ' · ', nw(`tokens ${String(pct(totTok(before), totTok(cur))).replace('-', '−')} %`), ' · ', nw(`cost ${fmtUsd(before.totals.est_usd)} → ${fmtUsd(cur.totals.est_usd)} est.`)),
+    v.replaceChildren(close, row, big, el('p', { class: 'v-sub' }, nw(`Before the fix: ${solvedOf(before)} of ${before.lines.length}`), ' · ', nw(`steps ${fmtInt(before.totals.steps)} → ${fmtInt(cur.totals.steps)}`), ' · ', nw(`tokens ${String(pct(totTok(before), totTok(cur))).replace('-', '−')} %`), ' · ', nw(`cost ${fmtUsd(before.totals.est_usd)} → ${fmtUsd(cur.totals.est_usd)} est.`)),
       el('div', { class: 'v-row' }, btn('Read the AX report ↓', 'primary', () => $('report').scrollIntoView({ behavior: 'smooth' })), btn('Back to the docs as they are', '', () => goPair('before'))),
       el('p', { class: 'v-small' }, 'Computed from these two recorded races: one task, three models. A lead, not a benchmark.'));
   } else {
-    v.replaceChildren(close, big, el('p', { class: 'v-sub' }, `${fmtInt(cur.totals.steps)} steps · ${fmtInt(totTok(cur))} tokens · ${fmtUsd(cur.totals.est_usd)} est.`),
+    v.replaceChildren(close, row, big, el('p', { class: 'v-sub' }, `${fmtInt(cur.totals.steps)} steps · ${fmtInt(totTok(cur))} tokens · ${fmtUsd(cur.totals.est_usd)} est.`),
       btn('Read the AX report ↓', 'primary', () => $('report').scrollIntoView({ behavior: 'smooth' })));
   }
   v.hidden = false;
@@ -319,6 +350,50 @@ function renderReport() {
     credUrl ? el('a', { href: credUrl, rel: 'noopener' }, 'Netlify AI Gateway docs') : 'Netlify docs', '). Graded against the task\'s facts; the model\'s own claim never counts. Grading looks for each fact as text in the final answer, so it cannot tell an answer that gives a fact from one that warns against it. Each ant reads what an agent without JavaScript gets: a page\'s first 350 words and its first 25 links. The ants\' instructions mention that many docs sites publish /llms.txt, as many agent prompts do, so asking for it is prompted, not discovered.');
 }
 
+// ---------- the race track: one lane per ant, a tick per recorded step (red = dead end, the answer marked by its grade) ----------
+function renderTicks() {
+  const svg = $('ticks'); svg.replaceChildren();
+  if (!S.tl || S.live) return;
+  const D = S.tl.duration + 1, H = 36;
+  svg.setAttribute('viewBox', `0 0 1000 ${H}`);
+  const lane = Object.fromEntries(S.ants.map((a, i) => [a, (H / (S.ants.length + 1)) * (i + 1)]));
+  for (const a of S.ants) svg.append(svgEl('line', { x1: 0, x2: 1000, y1: lane[a], y2: lane[a], stroke: COLORS[a], 'stroke-opacity': '.16', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke' }));
+  for (const e of S.tl.events) {
+    const x = (e.t / D) * 1000, y = lane[e.ant];
+    if (y == null) continue;
+    const out = S.outcomes[e.ant];
+    const ans = e.tool === 'answer', dead = !!DEAD[e.kind];
+    const col = ans ? (out?.solved ? '#86e08a' : '#ff5a4f') : dead ? '#ff5a4f' : COLORS[e.ant];
+    const r = ans ? 5.5 : dead ? 4.5 : 2.6;
+    svg.append(svgEl('line', { x1: x, x2: x, y1: y - r, y2: y + r, stroke: col, 'stroke-width': ans ? 3.5 : dead ? 2.5 : 2, 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' }));
+  }
+}
+
+// ---------- the fix as a file: the stored llms.txt of the Acme Cloud fix copy ----------
+async function renderFixFile() {
+  const box = $('fixfile'), d = S.replay;
+  if (!d?.pair || baseSlug(d.race.site_slug) !== 'acme') { box.hidden = true; return; }
+  if (S.llms === undefined) {
+    S.llms = null;
+    for (const url of ['/api/fix/acme/llms.txt', '/data/fix/acme-llms.txt']) {
+      try { const r = await fetch(url); if (r.ok) { S.llms = { text: await r.text(), from: url }; break; } } catch { /* next */ }
+    }
+  }
+  if (!S.llms) { box.hidden = true; return; }
+  const lines = S.llms.text.split('\n');
+  $('llms').replaceChildren(...lines.flatMap((l, i) => [l.startsWith('#') ? el('span', { class: 'h' }, l) : l.startsWith('>') ? el('span', { class: 'q' }, l) : l, i < lines.length - 1 ? '\n' : '']));
+  const entries = lines.filter((l) => l.startsWith('- [')).length;
+  $('llms-note').textContent = `The llms.txt stored in the fixed copy that the re-race ran on, generated by this app from the Acme Cloud test pages: ${entries} entries, one per page with text, each linking that page's Markdown twin (the page's extracted text, including text that otherwise needs JavaScript). ${S.llms.from.startsWith('/api') ? 'Served from Netlify Database.' : 'Served from a snapshot of the database row (Server waking).'}`;
+  box.hidden = false;
+}
+$('copy-llms').addEventListener('click', async () => {
+  const b = $('copy-llms'); if (!S.llms) return;
+  let ok = false;
+  try { await navigator.clipboard.writeText(S.llms.text); ok = true; } catch { /* below */ }
+  b.textContent = ok ? 'Copied ✓' : 'Copy failed: select the text instead';
+  setTimeout(() => { b.textContent = 'Copy llms.txt'; }, 2500);
+});
+
 // ---------- simulate fix ----------
 function renderFix() {
   const d = S.replay, btn = $('fix'), note = $('fix-note');
@@ -363,7 +438,7 @@ $('fix').addEventListener('click', () => goPair(S.replay?.pair?.role === 'after'
 for (const b of $('variant').querySelectorAll('button')) b.addEventListener('click', () => goPair(b.dataset.role));
 
 // ---------- controls ----------
-const setPlaying = (p) => { S.playing = p; $('play').textContent = p ? '❚❚' : '▶'; $('play').setAttribute('aria-label', p ? 'Pause' : 'Play'); };
+const setPlaying = (p) => { S.playing = p; $('play').classList.toggle('paused', !p); $('play').setAttribute('aria-label', p ? 'Pause' : 'Play'); };
 $('play').addEventListener('click', () => { if (S.ended) { S.vt = 0; S.ended = false; } hideVerdict(); setPlaying(!S.playing); });
 $('restart').addEventListener('click', () => { S.vt = 0; S.ended = false; hideVerdict(); setPlaying(true); });
 for (const b of document.querySelectorAll('.speed button')) b.addEventListener('click', () => {
@@ -398,6 +473,7 @@ function frame(now) {
     const total = S.tl.duration;
     $('clock').textContent = S.live ? `${S.vt.toFixed(1)} s · live` : `${Math.min(S.vt, total).toFixed(1)} s / ${total.toFixed(1)} s · ${S.speed}× real time`;
     if (!S.live && document.activeElement !== $('scrub')) $('scrub').value = String(Math.round((S.vt / (total + 1)) * 1000));
+    $('scrub').parentElement.style.setProperty('--p', `${Math.min(100, (S.vt / (total + 1)) * 100).toFixed(2)}%`);
     AF.vt = +S.vt.toFixed(2);
   }
   requestAnimationFrame(frame);

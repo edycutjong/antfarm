@@ -22,7 +22,9 @@ export function initLive({ el }) {
 
   function render() {
     const pill = $('pill'), fieldset = $('live-options');
+    const det = $('live-details'), sum = $('live-summary');
     if (!B) {
+      det.className = 'live-details closed'; sum.textContent = 'Live racing unavailable right now (the server did not answer). Details';
       go.disabled = true; go.textContent = 'Live racing unavailable';
       state.textContent = 'Could not reach the server to read the demo budget. The races above are recordings of real races and do not need it.';
       fieldset.disabled = true;
@@ -52,6 +54,10 @@ export function initLive({ el }) {
     go.textContent = B.open ? 'Start a live race' : 'Live racing is closed';
     state.textContent = B.open && !B.options.length ? 'No stored docs sites to race on yet.' : B.message;
     state.className = 'live-state ' + (B.open ? 'open' : 'closed');
+    // Closed: one line, the budget and caps folded away (they are still one click open). Open: the form shows.
+    det.className = 'live-details ' + (B.open ? 'open' : 'closed');
+    sum.textContent = B.open ? `Open now · ${B.races_left} more live ${B.races_left === 1 ? 'race' : 'races'} fit the demo budget` : 'Closed right now · the demo budget, caps and why';
+    if (B.open) det.open = true;
     // The header only advertises live racing when it is open; the closed state is explained in the Race it live section.
     pill.hidden = !B.open;
     pill.className = 'pill open';

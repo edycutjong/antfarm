@@ -5,7 +5,7 @@ import { upgradeWebSocket, getWebSockets, onShutdown } from '@netlify/server';
 import { timingSafeEqual, randomBytes, createHmac } from 'node:crypto';
 import { runAnt, MAX_STEPS } from '../../src/ant.mjs';
 import { providerOf } from '../../src/providers.mjs';
-import { store, sql, getSite, ingestSite, saveRace, saveStep, startAnt, saveAnt, finishRace, renameSite, getRace, getGraph, getStepsSince, getPair, listRaces, getRecord,
+import { store, sql, getSite, ingestSite, saveRace, saveStep, startAnt, saveAnt, finishRace, renameSite, getRace, getGraph, getStepsSince, getPair, listRaces, getRecord, getLlmsTxt,
   getBudget, setBudget, reserveLive, settleLive, exportRows, importRows } from '../../src/store-pg.mjs';
 import { decide, findOption, LIVE_OPTIONS, liveCaps, capsSumUsd, RESERVE_MARGIN, worstCaseUsd, usdToCredits } from '../../src/live.mjs';
 import { buildReport } from '../../src/report.mjs';
@@ -187,6 +187,14 @@ async function route(req, context) {
         ? { 'cache-control': 'public, max-age=0, must-revalidate', 'netlify-cdn-cache-control': 'public, s-maxage=300, stale-while-revalidate=86400' }
         : { 'cache-control': 'no-store' },
     });
+  }
+
+  // The fix as a file: the llms.txt stored in the Acme Cloud fix copy (generated from Acme's own test pages). Acme only:
+  // a copy of another docs site would republish that site's text, which this app never serves.
+  if (path === '/api/fix/acme/llms.txt' && req.method === 'GET') {
+    const r = await getLlmsTxt('acme+llms');
+    if (!r?.text) return json({ error: 'not found' }, 404);
+    return new Response(r.text, { headers: { 'content-type': 'text/plain; charset=utf-8', 'x-antfarm-page': r.path, 'cache-control': 'public, max-age=0, must-revalidate', 'netlify-cdn-cache-control': 'public, s-maxage=300, stale-while-revalidate=86400' } });
   }
 
   if (path === '/api/replays' && req.method === 'GET') {

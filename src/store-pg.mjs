@@ -150,6 +150,13 @@ export async function finishRace(id, status = 'done') {
 
 /** The docs graph a race ran on: pages as nodes, distinct internal links as edges. Fix copies add Markdown twins
  *  (kind 'twin', attached to the page they mirror) and llms.txt (kind 'llms'); neither is linked from any page. */
+/** The llms.txt page stored for a fix copy (the exact text its re-race could read), or null. */
+export async function getLlmsTxt(slug) {
+  const [row] = await sql`SELECT p.text_nojs AS text, p.path FROM pages p JOIN sites s ON s.id = p.site_id
+    WHERE s.slug = ${slug} AND s.llms_txt AND p.path LIKE '%/llms.txt' AND p.status = 200 ORDER BY length(p.path) DESC, p.id LIMIT 1`;
+  return row ?? null;
+}
+
 export async function getGraph(siteId) {
   const nodes = await sql`SELECT id, path, title, status, words_nojs, words_js, orphan, has_md_twin FROM pages WHERE site_id = ${siteId} ORDER BY id`;
   const edges = await sql`SELECT DISTINCT src_id, dst_id FROM edges WHERE site_id = ${siteId} AND dst_id IS NOT NULL AND dst_id <> src_id`;
