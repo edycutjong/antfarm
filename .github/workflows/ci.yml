@@ -34,6 +34,8 @@ jobs:
       - run: npm ci
       - name: Syntax check every module
         run: for f in $(git ls-files '*.mjs'); do node --check "$f"; done
+      - name: Build stamp (src/build-info.json is generated, not committed)
+        run: node scripts/stamp.mjs
       - run: npm test
 
   # ── STAGE 2: Security (parallel with Stage 1) ─────────────
