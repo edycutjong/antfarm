@@ -4,8 +4,8 @@
 
   <br/>
 
-  [![Live Demo](https://img.shields.io/badge/🚀_Live-Demo-06b6d4?style=for-the-badge)](https://antfarm-ax.netlify.app)
   [![Judge Page](https://img.shields.io/badge/🧭_Judge-Page-10b981?style=for-the-badge)](https://edycutjong.github.io/antfarm/)
+  [![Live Demo](https://img.shields.io/badge/🚀_Live-Demo-06b6d4?style=for-the-badge)](https://antfarm-ax.netlify.app)
   [![Pitch Deck](https://img.shields.io/badge/📊_Pitch-Deck-f59e0b?style=for-the-badge)](https://edycutjong.github.io/antfarm/deck.html)
   [![Demo Video](https://img.shields.io/badge/🎬_Demo-Video-ef4444?style=for-the-badge)](https://youtu.be/Fjjck1W747Y)
   [![dev.to Write-up](https://img.shields.io/badge/dev.to-Write--up-0A0A0A?style=for-the-badge&logo=devdotto&logoColor=white)](https://dev.to/edycutjong/the-priciest-ai-agent-failed-my-docs-task-the-fix-wasnt-a-better-model-21lg)
@@ -20,8 +20,8 @@
   ![Node](https://img.shields.io/badge/Node.js-24-339933?style=flat&logo=nodedotjs&logoColor=white)
   [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
   [![CI/CD](https://github.com/edycutjong/antfarm/actions/workflows/ci.yml/badge.svg)](https://github.com/edycutjong/antfarm/actions/workflows/ci.yml)
-  [![Release](https://img.shields.io/github/v/release/edycutjong/antfarm?sort=semver)](https://github.com/edycutjong/antfarm/releases/latest)
   [![Pages](https://github.com/edycutjong/antfarm/actions/workflows/pages.yml/badge.svg)](https://github.com/edycutjong/antfarm/deployments)
+  [![Release](https://img.shields.io/github/v/release/edycutjong/antfarm?sort=semver)](https://github.com/edycutjong/antfarm/releases/latest)
 
 </div>
 
