@@ -8,6 +8,8 @@
   [![Judge Page](https://img.shields.io/badge/🧭_Judge-Page-10b981?style=for-the-badge)](https://edycutjong.github.io/antfarm/)
   [![Pitch Deck](https://img.shields.io/badge/📊_Pitch-Deck-f59e0b?style=for-the-badge)](https://edycutjong.github.io/antfarm/deck.html)
   [![Demo Video](https://img.shields.io/badge/🎬_Demo-Video-ef4444?style=for-the-badge)](https://youtu.be/Fjjck1W747Y)
+  [![dev.to Write-up](https://img.shields.io/badge/dev.to-Write--up-0A0A0A?style=for-the-badge&logo=devdotto&logoColor=white)](https://dev.to/edycutjong/the-priciest-ai-agent-failed-my-docs-task-the-fix-wasnt-a-better-model-21lg)
+  [![Post on X](https://img.shields.io/badge/𝕏-Launch_Post-000000?style=for-the-badge)](https://x.com/edycutjong/status/2131364555708367053)
   [![Built for Netlify Unwrapped](https://img.shields.io/badge/Netlify-Unwrapped_2026-8b5cf6?style=for-the-badge)](https://www.netlify.com/unwrapped/)
 
   <br/>
@@ -167,6 +169,7 @@ test/       node:test suites
 - Live app: https://antfarm-ax.netlify.app (opens on a recorded race; live racing is closed)
 - Demo video (36 s, real app footage): https://youtu.be/Fjjck1W747Y
 - Write-up on dev.to: [The priciest AI agent failed my docs task. The fix wasn't a better model.](https://dev.to/edycutjong/the-priciest-ai-agent-failed-my-docs-task-the-fix-wasnt-a-better-model-21lg)
+- Launch post on X: https://x.com/edycutjong/status/2131364555708367053
 - Judge page: https://edycutjong.github.io/antfarm/ · Pitch deck: https://edycutjong.github.io/antfarm/deck.html
 - Architecture: [docs/architecture.png](docs/architecture.png) · B-roll: [docs/broll.gif](docs/broll.gif)
 
