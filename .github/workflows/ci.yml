@@ -1,16 +1,28 @@
-name: CI
+name: CI/CD Pipeline
+#   Stage 1 Quality ──┐
+#                     ├─→ Stage 3 Build ─┬─→ Stage 4 E2E ─────────┐
+#   Stage 2 Security ─┘                  └─→ Stage 5 Performance ─┴─→ Stage 6 Release Gate (main) → release.yml tags vX.Y.Z
+# Production deploys are NOT made from CI: the Netlify site is not git-linked and is deployed by hand
+# (hackathon rule: the judged artifact is the last production deploy before the deadline).
 on:
   push:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
-  test:
+  # ── STAGE 1: Code quality ─────────────────────────────────
+  quality:
+    name: "Stage 1 · Quality (syntax + 40 tests on Postgres)"
     # Private repos spend Actions minutes: run only on public repos, or when CI_ENABLED=true.
     if: github.event.repository.private == false || vars.CI_ENABLED == 'true'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,4 +32,99 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y postgresql
       - run: echo "$(ls -d /usr/lib/postgresql/*/bin | tail -1)" >> "$GITHUB_PATH"
       - run: npm ci
+      - name: Syntax check every module
+        run: for f in $(git ls-files '*.mjs'); do node --check "$f"; done
       - run: npm test
+
+  # ── STAGE 2: Security (parallel with Stage 1) ─────────────
+  security:
+    name: "Stage 2 · Security (gitleaks + npm audit)"
+    if: github.event.repository.private == false || vars.CI_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Dependency audit (fails on high or critical)
+        run: npm audit --omit=dev --audit-level=high
+
+  # ── STAGE 3: Build (the same command Netlify runs) ────────
+  build:
+    name: "Stage 3 · Build (Netlify build command)"
+    needs: [quality, security]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: netlify.toml [build] command
+        run: node scripts/make-fixture.mjs && node scripts/stamp.mjs
+      - name: Check the build output
+        run: |
+          pages=$(find public/acme -name '*.html' | wc -l)
+          echo "Acme fixture pages: $pages"; [ "$pages" -eq 25 ]
+          test -s public/index.html && test -s public/data/featured.json
+          kb=$(du -sk public | cut -f1); echo "public/ = ${kb} KB (budget 2048 KB)"; [ "$kb" -le 2048 ]
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public
+          path: public/
+          retention-days: 7
+
+  # ── STAGE 4: E2E (built site in Chrome, no Server → snapshot fallback) ──
+  e2e:
+    name: "Stage 4 · E2E (Chrome, snapshot replay)"
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: public
+          path: public/
+      - run: node scripts/e2e.mjs
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+
+  # ── STAGE 5: Performance (Lighthouse CI, desktop) ─────────
+  performance:
+    name: "Stage 5 · Performance (Lighthouse CI)"
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: public
+          path: public/
+      - name: Lighthouse CI (scoped @lhci/cli; bare `lhci` on npm is not the real package)
+        run: npx -y @lhci/cli@0.15.1 autorun --config=.lighthouserc.json
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+
+  # ── STAGE 6: Release gate (main only) ─────────────────────
+  release-gate:
+    name: "Stage 6 · Release Gate"
+    needs: [quality, security, build, e2e, performance]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "All five stages passed on ${GITHUB_SHA::7}."
+          echo "release.yml now tags the next semantic version and publishes a GitHub Release."
