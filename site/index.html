@@ -1,0 +1,800 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ant Farm: watch AI agents get lost in your docs, and see the fixes</title>
+<meta name="description" content="Three AI agents race one docs task through Netlify AI Gateway; every step lands in Netlify Database. On our 25-page test site 0 of 3 solved it; with Markdown twins + llms.txt, 3 of 3.">
+<meta name="theme-color" content="#0d0b08">
+<meta name="author" content="edycutjong">
+<link rel="canonical" href="https://edycutjong.github.io/antfarm/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Ant Farm">
+<meta property="og:url" content="https://edycutjong.github.io/antfarm/">
+<meta property="og:title" content="Ant Farm: your docs' newest readers die quietly">
+<meta property="og:description" content="Three AI agents race one docs task through Netlify AI Gateway: 0 of 3 solved it on our test site; with Markdown twins + llms.txt, 3 of 3.">
+<meta property="og:image" content="https://edycutjong.github.io/antfarm/assets/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Ant Farm: three AI agents walk a docs site drawn as a graph; dead ends glow red. 0 of 3 solved the task, 3 of 3 after the fix.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://edycutjong.github.io/antfarm/assets/img/og.png">
+<link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="assets/img/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
+<link rel="preload" href="assets/fonts/bricolage-grotesque-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/martian-mono-latin.woff2" as="font" type="font/woff2" crossorigin>
+<script>document.documentElement.classList.add('js');</script>
+<style>
+/* Ant Farm, night formicarium. Tokens are the app's own (antfarm-ax.netlify.app app.css :root). */
+@font-face { font-family: "Bricolage Grotesque"; font-style: normal; font-weight: 200 800; font-stretch: 75% 100%; font-display: swap;
+  src: url(assets/fonts/bricolage-grotesque-latin.woff2) format("woff2"); }
+@font-face { font-family: "Martian Mono"; font-style: normal; font-weight: 100 800; font-stretch: 75% 112.5%; font-display: swap;
+  src: url(assets/fonts/martian-mono-latin.woff2) format("woff2"); }
+:root {
+  color-scheme: dark;
+  --bg: #0d0b08; --panel: #16120d; --panel2: #1e1913; --line: #2e271d; --line2: #3b3225;
+  --text: #f0e3c8; --muted: #ab9f87; --dim: #8b7f67;
+  --cheap: #3fd6c6; --mid: #f4c152; --top: #b69cff;
+  --red: #ff5a4f;   /* state: dead end / wrong answer, only */
+  --green: #86e08a; /* state: solved, only */
+  --soil: #120e09; --sand: #5e4420;
+  --display: "Bricolage Grotesque", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Martian Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace; /* data only: steps, paths, numbers */
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+}
+
+/* ---------- the formicarium (glass slab + frame) ---------- */
+.farm { position: relative; padding: 10px 10px 12px; border-radius: 18px;
+  background: linear-gradient(180deg, #2d2318, #1a140d 40%, #120e09);
+  box-shadow: 0 50px 100px -30px rgba(0,0,0,.85), 0 0 0 1px var(--line2), inset 0 1px 0 rgba(255,226,170,.10); }
+.farm-rail { display: flex; justify-content: space-between; gap: 1rem; align-items: center; padding: 2px 8px 9px;
+  font: 600 .62rem/1.2 var(--mono); font-stretch: 80%; letter-spacing: .09em; text-transform: uppercase; color: var(--dim); }
+.farm-rail .disclose { color: var(--mid); }
+.glass { position: relative; border-radius: 9px; overflow: hidden; background: var(--soil);
+  box-shadow: inset 0 0 0 1px rgba(255,236,200,.07), inset 0 -40px 60px -30px rgba(244,193,82,.10); }
+.glass::after { content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+  background: linear-gradient(112deg, rgba(255,255,255,.075) 0, rgba(255,255,255,.02) 22%, transparent 34%, transparent 70%, rgba(255,255,255,.035) 84%, transparent 92%),
+    radial-gradient(120% 90% at 50% 40%, transparent 55%, rgba(0,0,0,.45)); }
+.farm-svg { display: block; width: 100%; height: auto; }
+.farm-svg .sky { fill: #0b0907; }
+.farm-svg .ground-grain { opacity: .55; mix-blend-mode: soft-light; }
+.farm-svg .stratum { fill: none; stroke: rgba(255,214,140,.10); stroke-width: 6; }
+.farm-svg .stratum.s2, .farm-svg .stratum.s4 { stroke: rgba(20,12,4,.22); stroke-width: 10; }
+.farm-svg .surface { fill: none; stroke: rgba(255,214,140,.35); stroke-width: 1.4; }
+.farm-svg .tunnels { display: none; }
+.farm-svg[data-race="before"] .tunnels[data-race="before"], .farm-svg[data-race="after"] .tunnels[data-race="after"] { display: inline; }
+.farm-svg .rim { fill: none; stroke: rgba(255,220,160,.09); stroke-width: 16; stroke-linecap: round; }
+.farm-svg .tun { fill: none; stroke: #0f0b07; stroke-width: 11.5; stroke-linecap: round; stroke-dasharray: 1 1; stroke-dashoffset: 0; }
+.farm-svg .trail { fill: none; stroke-width: 1.6; stroke-dasharray: 1.5 5; stroke-linecap: round; opacity: .85; }
+.farm-svg .trail-cheap { stroke: var(--cheap); } .farm-svg .trail-mid { stroke: var(--mid); } .farm-svg .trail-top { stroke: var(--top); }
+.js .farm-svg .trail { opacity: 0; transition: opacity .4s; } .js .farm-svg .trail.on { opacity: .85; }
+.farm-svg .hole { fill: #070504; stroke: rgba(255,214,140,.3); stroke-width: 1; }
+.farm-svg .sign line { stroke: #6b5a40; stroke-width: 2; }
+.farm-svg .sign rect { fill: #2a2015; stroke: #6b5a40; stroke-width: 1; }
+.farm-svg .sign text { font: 600 9px var(--mono); fill: #e6d6b6; text-anchor: middle; }
+.farm-svg .rimc { fill: rgba(255,220,160,.10); }
+.farm-svg .cav { fill: #0f0b07; }
+.farm-svg .k-js .cav { fill: #0f0b07; stroke: #e6d6b6; stroke-width: 1.4; stroke-opacity: .55; }
+.farm-svg .k-orphan .cav { stroke: #e6d6b6; stroke-width: 1.4; stroke-dasharray: 3 3; stroke-opacity: .6; }
+.farm-svg .k-missing .cav { fill: #170a07; stroke: rgba(255,90,79,.45); stroke-width: 1.2; stroke-dasharray: 2 3; }
+.farm-svg .twin { fill: var(--green); }
+.farm-svg .lab { font: 600 11px var(--mono); font-stretch: 82%; fill: #eadcbd; paint-order: stroke; stroke: rgba(13,9,5,.82); stroke-width: 3.5px; stroke-linejoin: round; }
+.farm-tall .lab { font-size: 11.5px; }
+.farm-svg .glow-dead, .farm-svg .glow-ok { opacity: 0; transition: opacity .5s; }
+.farm-svg .ch.hit .glow-dead { opacity: 1; }
+.farm-svg .ch.hit .cav { stroke: var(--red); stroke-opacity: 1; stroke-width: 2; stroke-dasharray: none; }
+.farm-svg .ch.fresh .glow-dead { animation: deadpulse .9s ease-out; }
+.farm-svg .ch.win .glow-ok { opacity: 1; }
+.farm-svg .ch.win .cav { stroke: var(--green); stroke-width: 2; }
+@keyframes deadpulse { 0% { transform: scale(.4); opacity: 0; } 40% { opacity: 1; } 100% { transform: scale(1); } }
+.farm-svg .ch .glow-dead { transform-box: fill-box; transform-origin: center; }
+/* twins + llms.txt exist only in the fixed copy */
+.farm-svg .k-twin { opacity: 0; transition: opacity .5s; }
+.farm-svg[data-race="after"] .k-twin { opacity: 1; }
+.farm-svg .ch[data-in-before="0"][data-in-after="1"]:not(.k-twin) { opacity: 0; }
+.farm-svg[data-race="after"] .ch[data-in-after="1"] { opacity: 1; }
+.farm-svg[data-race="after"] .ch[data-in-after="0"] { opacity: .35; }
+.farm-svg .file { fill: var(--green); opacity: 0; }
+.farm-svg .pit { fill: #170806; stroke: rgba(255,90,79,.55); stroke-width: 1.2; }
+.farm-svg[data-race="after"] .ch[data-node="llms"] .file { opacity: 1; }
+.farm-svg[data-race="after"] .ch[data-node="llms"] .pit { opacity: 0; }
+.farm-svg[data-race="after"] .ch[data-node="llms"] .glow-dead { opacity: 0; }
+.farm-svg[data-race="after"] .ch[data-node="llms"] .glow-ok { opacity: 1; }
+.farm-svg[data-race="after"] .ch[data-node="dnsrec"], .farm-svg[data-race="after"] .ch[data-node="v1"] { opacity: .3; }
+/* no JS / print: the settled race shows every hit */
+html:not(.js) .farm-svg[data-race="before"] .ch[data-hit-before] .glow-dead { opacity: 1; }
+html:not(.js) .farm-svg[data-race="before"] .ch[data-hit-before] .cav { stroke: var(--red); stroke-opacity: 1; stroke-width: 2; stroke-dasharray: none; }
+html:not(.js) .farm-svg[data-race="after"] .ch[data-node="cdmd"] .glow-ok { opacity: 1; }
+/* tags on stems */
+.farm-svg .tag { display: none; }
+.farm-svg[data-race="before"] .tag[data-race="before"], .farm-svg[data-race="after"] .tag[data-race="after"] { display: inline; }
+.js .farm-svg .tag { opacity: 0; transition: opacity .35s; } .js .farm-svg .tag.on { opacity: 1; }
+.farm-svg .tag rect { fill: #ff5a4f; }
+.farm-svg .tag text { font: 650 12.5px var(--display); fill: #230806; }
+.farm-tall .tag text { font-size: 12px; }
+.farm-svg .tag .stem { stroke: #ff5a4f; stroke-width: 1.3; }
+.farm-svg .tag.muted rect { fill: rgba(13,11,8,.88); stroke: rgba(240,227,200,.45); }
+.farm-svg .tag.muted text { fill: #e6d6b6; }
+.farm-svg .tag.muted .stem { stroke: rgba(240,227,200,.45); }
+.farm-svg .tag.ok rect { fill: #86e08a; } .farm-svg .tag.ok text { fill: #0c1d0c; } .farm-svg .tag.ok .stem { stroke: #86e08a; }
+
+/* ---------- ants (tripod gait when walking; curled dark red when wrong; green burst when solved) ---------- */
+.ant .seg { stroke: #0d0b08; stroke-width: .7; }
+.ant .legs path, .ant .antennae { fill: none; stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; }
+.ant-cheap .seg { fill: var(--cheap); } .ant-cheap .legs path, .ant-cheap .antennae { stroke: var(--cheap); }
+.ant-mid .seg { fill: var(--mid); } .ant-mid .legs path, .ant-mid .antennae { stroke: var(--mid); }
+.ant-top .seg { fill: var(--top); } .ant-top .legs path, .ant-top .antennae { stroke: var(--top); }
+.ant .legs { transform-origin: 0 0; transition: transform .5s var(--ease-out); }
+.ant.walk .legs-a { animation: gait .26s ease-in-out infinite alternate; }
+.ant.walk .legs-b { animation: gait .26s ease-in-out infinite alternate-reverse; }
+@keyframes gait { from { transform: rotate(-15deg); } to { transform: rotate(15deg); } }
+.ant .ping, .ant .burst { fill: none; opacity: 0; }
+.ant.search .ping { stroke: rgba(240,227,200,.7); stroke-width: 1.2; animation: ping 1s ease-out infinite; transform-origin: 0 0; }
+@keyframes ping { from { transform: scale(.6); opacity: .9; } to { transform: scale(2.4); opacity: 0; } }
+.ant.flash .seg { fill: var(--red); }
+.ant.dead .seg { fill: #7a1d18; stroke: #ff5a4f; stroke-width: .8; }
+.ant.dead .legs path, .ant.dead .antennae { stroke: #ff5a4f; }
+.ant.dead .legs { transform: scale(.45); }
+.ant.dead .ant-body { transform: scale(1.5) rotate(24deg); transition: transform .6s var(--ease-out); }
+.ant.solved .seg { fill: var(--green); }
+.ant.solved .legs path, .ant.solved .antennae { stroke: var(--green); }
+.ant.solved .burst { stroke: var(--green); stroke-width: 2; transform-origin: 0 0; animation: burst 1.1s ease-out 1; }
+@keyframes burst { from { transform: scale(.5); opacity: 1; } to { transform: scale(3.4); opacity: 0; } }
+.farm-svg .ants { filter: drop-shadow(0 2px 2px rgba(0,0,0,.6)); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ant .legs, .ant .ant-body, .farm-svg .tag, .farm-svg .trail, .farm-svg .glow-dead, .farm-svg .glow-ok { transition: none !important; }
+  .ant.walk .legs-a, .ant.walk .legs-b, .ant.search .ping, .ant.solved .burst, .farm-svg .ch.fresh .glow-dead { animation: none !important; }
+}
+
+
+/* ---------------- page ---------------- */
+* { box-sizing: border-box; }
+html { background: var(--bg); overflow-x: clip; scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; color: var(--text); font: 17px/1.6 var(--display); font-optical-sizing: auto;
+  background: radial-gradient(1100px 520px at 80% -6%, rgba(244,193,82,.09), transparent 62%), radial-gradient(800px 420px at 4% 2%, rgba(182,156,255,.035), transparent 60%), var(--bg); }
+body::before { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0; opacity: .5;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .92 0 0 0 0 .86 0 0 0 0 .75 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"); }
+body > * { position: relative; z-index: 1; }
+::selection { background: rgba(244,193,82,.35); color: #fff6e2; }
+:focus-visible { outline: 2px solid var(--mid); outline-offset: 3px; border-radius: 4px; }
+html { scrollbar-color: #4a3d2c var(--bg); }
+a { color: var(--mid); text-underline-offset: 3px; text-decoration-thickness: 1px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); transition: color .15s, text-decoration-color .15s; }
+a:hover { color: #ffd77e; text-decoration-color: currentColor; }
+code, .mono { font-family: var(--mono); font-stretch: 85%; font-size: .86em; }
+.wrap { max-width: 1360px; margin: 0 auto; padding: 0 clamp(1.1rem, 3vw, 2.5rem); }
+.skip { position: absolute; left: -999px; top: 0; } .skip:focus { left: 1rem; top: 1rem; z-index: 9; background: var(--panel2); padding: .5rem .8rem; }
+
+/* nav */
+.nav { display: flex; align-items: center; gap: 1.5rem; padding: .85rem clamp(1.1rem, 3vw, 2.5rem); border-bottom: 1px solid var(--line); max-width: none; }
+.brand { display: inline-flex; align-items: center; gap: .5rem; color: var(--text); text-decoration: none; font: 800 1.3rem/1 var(--display); font-stretch: 84%; letter-spacing: -.01em; }
+.brand svg { color: var(--mid); filter: drop-shadow(0 0 7px rgba(244,193,82,.4)); transition: transform .4s var(--ease-out); }
+.brand:hover { color: var(--text); } .brand:hover svg { transform: translateX(3px) rotate(-8deg); }
+.nav nav { display: flex; gap: .2rem; margin-left: auto; }
+.nav nav a { color: var(--muted); text-decoration: none; font-size: .9rem; padding: .45rem .7rem; border-radius: 8px; }
+.nav nav a:hover { color: var(--text); background: rgba(240,227,200,.06); }
+.nav-cta { display: flex; gap: .5rem; }
+
+/* buttons */
+.btn { display: inline-flex; align-items: center; gap: .45rem; min-height: 46px; padding: .7rem .9rem; border-radius: 11px; font: 680 .95rem/1.1 var(--display); text-decoration: none; color: var(--text); border: 1px solid var(--line2); background: rgba(22,18,13,.7); transition: transform .15s var(--ease-out), background .15s, border-color .15s, box-shadow .2s; }
+.btn:hover { color: #fff6e2; border-color: #5a4a33; background: var(--panel2); transform: translateY(-1px); }
+.btn:active { transform: translateY(1px); }
+.btn.primary { background: var(--mid); color: #1d1406; border-color: transparent; box-shadow: 0 10px 30px -10px rgba(244,193,82,.55); }
+.btn.primary:hover { background: #ffd273; color: #1d1406; box-shadow: 0 14px 36px -10px rgba(244,193,82,.7); }
+.btn.sm { min-height: 40px; padding: .5rem .85rem; font-size: .9rem; border-radius: 9px; }
+.btn svg { flex: none; }
+
+/* hero */
+.hero { display: grid; grid-template-columns: minmax(0, 5.25fr) minmax(0, 7fr); gap: clamp(2rem, 3.4vw, 3.4rem); align-items: start; padding-top: clamp(1.6rem, 3.6vh, 2.6rem); padding-bottom: 3rem; }
+.eyebrow { margin: 0; font: 600 .68rem/1.4 var(--mono); font-stretch: 85%; letter-spacing: .1em; text-transform: uppercase; color: var(--mid); }
+.eyebrow i { display: inline-block; width: .45rem; height: .45rem; border-radius: 50%; background: var(--mid); box-shadow: 0 0 9px var(--mid); margin-right: .55rem; vertical-align: .1em; }
+h1 { font: 800 clamp(2.7rem, 4.9vw, 4.7rem)/.93 var(--display); font-stretch: 78%; letter-spacing: -.022em; margin: 1.1rem 0 1.3rem; text-wrap: balance; }
+h1 .hl { white-space: nowrap; font-style: normal; color: var(--red); text-decoration: underline wavy rgba(255,90,79,.6); text-decoration-thickness: 3px; text-underline-offset: .13em; text-decoration-skip-ink: none; }
+h1 .quiet { color: #d9c9a8; }
+.sub { font-size: 1.12rem; line-height: 1.55; color: var(--muted); max-width: 34em; margin: 0; }
+.sub b { color: var(--text); font-weight: 650; }
+.sub .n-no { color: var(--red); } .sub .n-ok { color: var(--green); }
+.ctas { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1.6rem 0 1.1rem; }
+.proof { display: flex; flex-wrap: wrap; gap: .35rem .5rem; margin: 0; padding: 0; list-style: none; font: 500 .7rem/1.3 var(--mono); font-stretch: 82%; color: var(--muted); }
+.proof li { border: 1px solid var(--line); border-radius: 6px; padding: .32rem .55rem; background: rgba(22,18,13,.6); }
+.proof b { color: var(--text); font-weight: 700; } .proof .g { color: var(--green); }
+
+.hero-farm { margin: 0; min-width: 0; }
+.farm-tall { display: none; }
+.result { display: flex; align-items: baseline; gap: .35rem 1rem; flex-wrap: wrap; min-height: 2.9rem; padding: 8px 4px 0; border-top: 1px solid var(--line); margin-top: 8px; }
+.verdict { display: none; white-space: nowrap; }
+.verdict b { font: 800 2.05rem/1 var(--display); font-stretch: 80%; letter-spacing: -.01em; }
+.verdict span { margin-left: .55rem; font: 500 .72rem/1.4 var(--mono); font-stretch: 82%; color: var(--muted); }
+.verdict[data-race="before"] b { color: var(--red); } .verdict[data-race="after"] b { color: var(--green); }
+.farm[data-show="before"] .verdict[data-race="before"], .farm[data-show="after"] .verdict[data-race="after"] { display: block; animation: rise .5s var(--ease-out); }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+html:not(.js) .controls { display: none; }
+.controls { display: flex; align-items: center; gap: .5rem .7rem; flex-wrap: wrap; padding: 10px 4px 2px; }
+.variant { display: inline-flex; border: 1px solid var(--line2); border-radius: 10px; overflow: hidden; background: var(--panel); }
+.variant button { position: relative; border: 0; background: transparent; color: var(--muted); font: 600 .9rem/1 var(--display); padding: .75rem .95rem; cursor: pointer; min-height: 44px; transition: background .15s, color .15s; }
+.variant button:hover { color: var(--text); background: rgba(240,227,200,.06); }
+.variant button[aria-pressed="true"] { color: var(--text); background: var(--panel2); box-shadow: inset 0 -2px 0 var(--mid); }
+.variant button[data-rk="after"] { color: var(--green); }
+.variant button[data-rk="after"][aria-pressed="true"] { box-shadow: inset 0 -2px 0 var(--green); }
+.variant .countdown { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--green); transform: scaleX(0); transform-origin: left; }
+.variant button.armed .countdown { animation: countdown var(--cd, 3s) linear forwards; }
+@keyframes countdown { to { transform: scaleX(1); } }
+.iconbtn { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; min-height: 44px; padding: 0 .85rem; border: 1px solid var(--line2); border-radius: 10px; background: var(--panel); color: var(--text); font: 600 .9rem/1 var(--display); cursor: pointer; transition: background .15s, transform .1s; }
+.iconbtn:hover { background: var(--panel2); } .iconbtn:active { transform: translateY(1px); }
+.clock { margin-left: auto; font: 500 .7rem/1.2 var(--mono); font-stretch: 82%; color: var(--dim); font-variant-numeric: tabular-nums; }
+.ticker { flex: 1 1 14rem; min-width: 0; margin: 0; min-height: 1.5em; font: 500 .72rem/1.5 var(--mono); font-stretch: 80%; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ticker .tk-a { font-weight: 700; } .ticker .tk-dead { color: var(--red); font-weight: 700; } .ticker .tk-ok { color: var(--green); font-weight: 700; }
+.a-cheap { color: var(--cheap); } .a-mid { color: var(--mid); } .a-top { color: var(--top); }
+.antchips { list-style: none; margin: .7rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.antchips li { display: grid; grid-template-columns: auto 1fr; gap: .1rem .5rem; align-items: center; padding: .5rem .65rem; border: 1px solid var(--line); border-left: 3px solid; border-radius: 9px; background: rgba(22,18,13,.65); min-width: 0; }
+.antchips li[data-ant="cheap"] { border-left-color: var(--cheap); } .antchips li[data-ant="mid"] { border-left-color: var(--mid); } .antchips li[data-ant="top"] { border-left-color: var(--top); }
+.antchips svg { grid-row: span 2; }
+.antchips .m { font: 650 .76rem/1.2 var(--mono); font-stretch: 80%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.antchips .m small { font-weight: 500; color: var(--dim); }
+.antchips .st { font: 500 .72rem/1.3 var(--display); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.antchips .st.dead { color: var(--red); } .antchips .st.ok { color: var(--green); }
+.hero-farm figcaption { margin: .7rem 2px 0; font: 500 .68rem/1.5 var(--mono); font-stretch: 80%; color: var(--dim); }
+
+/* sections */
+section { scroll-margin-top: 1rem; }
+.sec { padding-top: clamp(4.5rem, 9vw, 7.5rem); }
+.kicker { margin: 0 0 .9rem; font: 600 .68rem/1.4 var(--mono); font-stretch: 85%; letter-spacing: .1em; text-transform: uppercase; color: var(--mid); }
+h2 { font: 800 clamp(2.1rem, 4.2vw, 3.6rem)/.98 var(--display); font-stretch: 80%; letter-spacing: -.018em; margin: 0 0 1rem; text-wrap: balance; max-width: 22ch; }
+h2 .no { color: var(--red); } h2 .ok { color: var(--green); }
+.lede { color: var(--muted); font-size: 1.08rem; max-width: 60ch; margin: 0 0 2.2rem; }
+.lede b { color: var(--text); font-weight: 650; }
+h3 { font: 750 1.35rem/1.15 var(--display); font-stretch: 88%; margin: 0 0 .5rem; letter-spacing: -.005em; }
+
+/* receipts */
+.receipts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, .8fr); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: linear-gradient(180deg, rgba(30,25,19,.55), rgba(22,18,13,.25)); }
+.rc { padding: 1.5rem 1.4rem 1.3rem; border-left: 1px solid var(--line); min-width: 0; }
+.rc:first-child { border-left: 0; }
+.rc .big { margin: 0; font: 800 clamp(1.9rem, 3.1vw, 2.8rem)/1 var(--display); font-stretch: 80%; letter-spacing: -.01em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rc .big .ar { color: var(--mid); font-weight: 500; margin: 0 .12em; }
+.rc .big small { font-size: .5em; color: var(--muted); font-weight: 650; }
+.rc .big .no { color: var(--red); } .rc .big .ok { color: var(--green); }
+.rc .what { margin: .55rem 0 .35rem; font-size: .95rem; line-height: 1.35; color: var(--text); }
+.rc .src { margin: 0; font: 500 .66rem/1.4 var(--mono); font-stretch: 80%; color: var(--dim); overflow-wrap: anywhere; }
+
+/* demo pair */
+.pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.2rem; }
+.shot { margin: 0; border-radius: 14px; overflow: hidden; border: 1px solid var(--line2); background: var(--panel); display: flex; flex-direction: column; }
+.shot .bar { display: flex; align-items: center; gap: .5rem; padding: .55rem .8rem; border-bottom: 1px solid var(--line); font: 500 .68rem/1 var(--mono); font-stretch: 82%; color: var(--muted); }
+.shot .bar i { width: 9px; height: 9px; border-radius: 50%; background: #3b3225; }
+.shot .bar span { margin-left: .4rem; padding: .3rem .6rem; border-radius: 6px; background: var(--bg); color: var(--text); }
+.shot img, .shot video { display: block; width: 100%; height: auto; }
+.shot video { aspect-ratio: 16 / 9; background: var(--bg); }
+.shot.vid { width: 100%; max-width: 980px; justify-self: center; }
+.shot figcaption { padding: .65rem .85rem; font: 500 .68rem/1.5 var(--mono); font-stretch: 80%; color: var(--dim); border-top: 1px solid var(--line); margin-top: auto; }
+.term { border-radius: 14px; border: 1px solid var(--line2); background: #0a0806; display: flex; flex-direction: column; min-width: 0; box-shadow: inset 0 1px 0 rgba(255,236,200,.04); }
+.term-head { display: flex; justify-content: space-between; align-items: center; gap: .8rem; padding: .55rem .8rem; border-bottom: 1px solid var(--line); font: 500 .68rem/1.3 var(--mono); font-stretch: 82%; color: var(--muted); }
+.term-head b { color: var(--text); font-weight: 600; }
+.term pre { margin: 0; padding: 1rem 1.1rem; font: 500 .74rem/1.95 var(--mono); font-stretch: 78%; color: #d6c8aa; overflow: auto; flex: 1; font-variant-ligatures: none; white-space: normal; column-count: 2; column-gap: 2.4rem; column-rule: 1px solid var(--line); }
+.term .ln { display: block; white-space: pre; overflow: hidden; text-overflow: ellipsis; break-inside: avoid; }
+.js .term.arm .ln { opacity: 0; } .js .term.arm .ln.on { opacity: 1; transition: opacity .25s; }
+.term .c-t { color: var(--dim); } .term .c-n { color: var(--dim); } .term .c-tool { color: var(--text); } .term .c-x { color: #c9b994; }
+.term .r-dead, .term .r-wrong { color: var(--red); font-weight: 700; } .term .r-ok { color: var(--dim); } .term .r-solved { color: var(--green); font-weight: 700; }
+.term-foot { padding: .65rem .9rem; border-top: 1px solid var(--line); font: 500 .7rem/1.5 var(--mono); font-stretch: 80%; color: var(--muted); }
+.term-foot b { color: var(--text); } .term-foot .no { color: var(--red); }
+
+/* dead ends */
+.dead { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1rem; }
+.de { position: relative; border: 1px solid var(--line); border-radius: 14px; padding: 1.2rem 1.25rem 1.15rem; background: linear-gradient(180deg, rgba(30,25,19,.7), rgba(22,18,13,.55)); min-width: 0; display: flex; flex-direction: column; gap: .55rem; }
+.de.big { grid-column: span 6; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 1.6rem; padding: 1.4rem; }
+.de.mid3 { grid-column: span 2; }
+.de .rank { position: absolute; top: 1rem; right: 1.1rem; font: 800 2.4rem/1 var(--display); font-stretch: 80%; color: rgba(240,227,200,.13); }
+.de .tagx { align-self: flex-start; display: inline-block; padding: .3rem .6rem; border-radius: 6px; background: var(--red); color: #230806; font: 700 .85rem/1.15 var(--display); }
+.de .path { font: 600 .78rem/1.35 var(--mono); font-stretch: 80%; color: var(--text); overflow-wrap: anywhere; }
+.de p { margin: 0; color: var(--muted); font-size: .98rem; line-height: 1.5; }
+.de .who { font: 500 .7rem/1.5 var(--mono); font-stretch: 80%; color: var(--dim); }
+.de .fixl { margin-top: auto; padding-top: .7rem; border-top: 1px dashed var(--line2); color: var(--text); font-weight: 600; font-size: .98rem; }
+.de .fixl span { font: 600 .64rem/1 var(--mono); font-stretch: 85%; letter-spacing: .1em; text-transform: uppercase; color: var(--mid); margin-right: .5rem; }
+.de.big .copy { display: flex; flex-direction: column; gap: .6rem; }
+.de.big figure { margin: 0; border-radius: 10px; overflow: hidden; border: 1px solid var(--line2); align-self: center; }
+.de.big figure img { display: block; width: 100%; height: auto; }
+.de.big figcaption { padding: .5rem .7rem; font: 500 .66rem/1.45 var(--mono); font-stretch: 80%; color: var(--dim); background: var(--panel); }
+
+/* the fix */
+.fix { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1.4rem; align-items: start; }
+.bars { border: 1px solid var(--line); border-radius: 14px; padding: 1.3rem 1.4rem 1.2rem; background: rgba(22,18,13,.6); }
+.bars .legend { display: flex; gap: 1.2rem; margin: 0 0 1rem; font-size: .85rem; color: var(--muted); }
+.bars .legend i { display: inline-block; width: .8rem; height: .55rem; border-radius: 2px; margin-right: .4rem; }
+.br { display: grid; grid-template-columns: 7.4rem minmax(0, 1fr); gap: .25rem 1rem; align-items: center; padding: .55rem 0; border-top: 1px solid rgba(46,39,29,.6); }
+.br:first-of-type { border-top: 0; }
+.br .k { font: 600 .66rem/1.2 var(--mono); font-stretch: 85%; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); grid-row: span 2; }
+.br .row { display: flex; align-items: center; gap: .6rem; min-width: 0; }
+.br .bar { height: 12px; border-radius: 3px; flex: none; max-width: calc(100% - 6.5rem); }
+.br .b-no { background: linear-gradient(90deg, #8e2c24, var(--red)); } .br .b-ok { background: linear-gradient(90deg, #3f7a42, var(--green)); }
+.br .stub { width: 3px; height: 14px; border-left: 2px dashed var(--red); }
+.br .v { font: 600 .78rem/1 var(--mono); font-stretch: 82%; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.br .v.no { color: #ff8a80; } .br .v.ok { color: var(--green); }
+.js .bars.arm .bar { transform: scaleX(0); transform-origin: left; } .js .bars.arm.on .bar { transform: none; transition: transform 1s var(--ease-out); }
+.bars .cheap { margin: 1rem 0 0; padding-top: .9rem; border-top: 1px dashed var(--line2); font-size: .95rem; color: var(--muted); }
+.bars .cheap b { color: var(--text); } .bars .cheap code { color: var(--cheap); }
+.file { border: 1px solid var(--line2); border-radius: 14px; overflow: hidden; background: #0b0906; }
+.file-head { display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; padding: .65rem .9rem; border-bottom: 1px solid var(--line); background: var(--panel); }
+.file-head b { font: 700 .82rem/1 var(--mono); font-stretch: 85%; color: var(--green); }
+.file-head span { font: 500 .64rem/1.3 var(--mono); font-stretch: 80%; color: var(--dim); text-align: right; }
+.file pre { margin: 0; padding: .9rem; font: 500 .7rem/1.6 var(--mono); font-stretch: 78%; color: #d6c8aa; white-space: pre-wrap; overflow-wrap: anywhere; font-variant-ligatures: none; }
+.file pre .hit { color: var(--text); background: rgba(134,224,138,.10); box-decoration-break: clone; }
+.file p { margin: 0; padding: .75rem .9rem .9rem; border-top: 1px solid var(--line); font-size: .92rem; color: var(--muted); }
+.relink { display: inline-flex; align-items: center; gap: .4rem; margin-top: 1rem; min-height: 44px; }
+
+/* built */
+.bento { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 1rem; }
+.card { border: 1px solid var(--line); border-radius: 14px; padding: 1.35rem 1.4rem; background: linear-gradient(180deg, rgba(30,25,19,.75), rgba(22,18,13,.5)); min-width: 0; display: flex; flex-direction: column; gap: .7rem; }
+.card p { margin: 0; color: var(--muted); font-size: .98rem; }
+.card p b { color: var(--text); font-weight: 650; }
+.chip { align-self: flex-start; display: inline-flex; align-items: center; gap: .45rem; padding: .3rem .6rem; border-radius: 6px; background: rgba(244,193,82,.1); border: 1px solid rgba(244,193,82,.35); color: var(--mid); font: 650 .74rem/1 var(--display); }
+.chip i { width: .42rem; height: .42rem; border-radius: 50%; background: var(--mid); box-shadow: 0 0 7px var(--mid); }
+.c-gw { grid-column: span 7; } .c-db { grid-column: span 5; } .c-sv { grid-column: span 5; } .c-gr { grid-column: span 7; }
+.gw { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .5rem 1rem; padding: .9rem; border: 1px dashed var(--line2); border-radius: 10px; background: rgba(13,11,8,.5); }
+.gw ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .45rem; }
+.gw li { display: flex; align-items: center; gap: .45rem; font: 600 .74rem/1.2 var(--mono); font-stretch: 80%; white-space: nowrap; }
+.gw .prov li { color: var(--text); justify-content: flex-end; }
+.gw .gate { position: relative; text-align: center; padding: .9rem .4rem; border-radius: 10px; border: 1px solid rgba(244,193,82,.45); background: radial-gradient(120% 120% at 50% 0%, rgba(244,193,82,.16), transparent 70%); font: 750 .95rem/1.15 var(--display); color: var(--mid); }
+.gw .gate small { display: block; margin-top: .3rem; font: 500 .64rem/1.3 var(--mono); font-stretch: 80%; color: var(--muted); }
+.gw .gate::before, .gw .gate::after { content: ""; position: absolute; top: 50%; width: 1rem; border-top: 1px dashed rgba(244,193,82,.5); }
+.gw .gate::before { right: 100%; } .gw .gate::after { left: 100%; }
+.tables { display: flex; flex-wrap: wrap; gap: .35rem; margin: 0; padding: 0; list-style: none; }
+.tables li { font: 600 .7rem/1 var(--mono); font-stretch: 82%; padding: .38rem .5rem; border-radius: 5px; border: 1px solid var(--line2); color: var(--text); background: rgba(13,11,8,.5); }
+.tables li.k { border-color: rgba(244,193,82,.4); color: var(--mid); }
+.gates { margin: 0; padding: 0; list-style: none; display: grid; gap: .35rem; }
+.gates li { display: flex; gap: .6rem; align-items: baseline; font-size: .92rem; color: var(--muted); }
+.gates li::before { content: ""; flex: none; width: .55rem; height: .55rem; border: 1.5px solid var(--mid); border-radius: 2px; transform: translateY(.05rem); }
+.grade { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; }
+.grade span { font: 600 .7rem/1.25 var(--mono); font-stretch: 80%; padding: .5rem .55rem; border-radius: 6px; background: rgba(13,11,8,.55); border: 1px solid var(--line2); color: var(--text); overflow-wrap: anywhere; }
+.arch { grid-column: span 12; margin: 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: #0f0c09; }
+.arch a { display: block; } .arch img { display: block; width: auto; height: auto; max-width: 100%; max-height: 860px; margin: 0 auto; }
+.arch figcaption { padding: .6rem .9rem; font: 500 .68rem/1.4 var(--mono); font-stretch: 80%; color: var(--dim); border-top: 1px solid var(--line); }
+.flow { grid-column: span 12; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .6rem; padding: 1rem; border: 1px solid var(--line); border-radius: 14px; background: rgba(13,11,8,.45); counter-reset: f; }
+.flow div { position: relative; padding: .8rem .85rem; border-radius: 10px; border: 1px solid var(--line2); background: var(--panel); min-width: 0; }
+.flow div b { display: block; font: 750 1rem/1.15 var(--display); margin-bottom: .25rem; }
+.flow div span { display: block; font: 500 .68rem/1.45 var(--mono); font-stretch: 80%; color: var(--muted); }
+.flow.v { grid-column: span 4; grid-template-columns: minmax(0, 1fr); align-content: center; gap: 1rem; }
+.flow.v div:not(:last-child)::after { content: "\2193"; right: auto; left: 1.1rem; top: auto; bottom: -1.05rem; transform: none; }
+.flow div:not(:last-child)::after { content: "\2192"; position: absolute; right: -.62rem; top: 50%; transform: translateY(-50%); color: var(--mid); font-size: .9rem; z-index: 1; }
+
+/* honest band */
+.honest { margin-top: clamp(4.5rem, 9vw, 7.5rem); padding: clamp(3.5rem, 7vw, 5.5rem) 0; background:
+  repeating-linear-gradient(176deg, transparent 0 46px, rgba(255,214,140,.035) 46px 52px, transparent 52px 110px),
+  linear-gradient(180deg, #17120c, #100c08); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.honest ol { list-style: none; margin: 2.2rem 0 0; padding: 0; display: grid; gap: 0; counter-reset: q; }
+.honest li { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 1.5rem; padding: 1.5rem 0; border-top: 1px solid rgba(59,50,37,.8); }
+.honest li:last-child { border-bottom: 1px solid rgba(59,50,37,.8); }
+.honest .lim { font: 600 .68rem/1.4 var(--mono); font-stretch: 82%; letter-spacing: .08em; text-transform: uppercase; color: var(--mid); padding-top: .4rem; }
+.honest blockquote { margin: 0; font: 500 clamp(1.2rem, 2vw, 1.55rem)/1.4 var(--display); color: var(--text); max-width: 56ch; }
+.honest blockquote b { font-weight: 750; }
+.honest blockquote code { font-size: .78em; color: var(--mid); }
+.honest cite { display: block; margin-top: .5rem; font: 500 .68rem/1.4 var(--mono); font-stretch: 80%; font-style: normal; color: var(--dim); }
+
+/* faq */
+.faq { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 2.5rem; }
+.faq details { border-top: 1px solid var(--line); }
+.faq details:last-child { border-bottom: 1px solid var(--line); }
+.faq summary { position: relative; list-style: none; display: block; cursor: pointer; padding: 1.05rem 2.5rem 1.05rem 0; font: 700 1.12rem/1.3 var(--display); color: var(--text); transition: color .15s; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: ""; position: absolute; right: .4rem; top: 50%; width: .6rem; height: .6rem; border-right: 2px solid var(--mid); border-bottom: 2px solid var(--mid); transform: translateY(-70%) rotate(45deg); transition: transform .25s var(--ease-out); }
+.faq details[open] summary::after { transform: translateY(-30%) rotate(-135deg); }
+.faq summary:hover { color: #fff6e2; }
+.faq details p { margin: 0 0 1.2rem; color: var(--muted); max-width: 62ch; }
+.faq details p b { color: var(--text); }
+
+/* footer */
+.foot { margin-top: clamp(4.5rem, 9vw, 7rem); border-top: 1px solid var(--line); background: linear-gradient(180deg, #16120d, #0d0b08); padding: 3rem 0 2.5rem; }
+.foot .wrap { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 2rem; align-items: end; }
+.foot .big { font: 800 clamp(2rem, 4vw, 3.2rem)/.98 var(--display); font-stretch: 80%; letter-spacing: -.015em; margin: 0 0 1.3rem; max-width: 18ch; }
+.foot .big em { font-style: normal; color: var(--green); }
+.foot .meta { margin: 0; font: 500 .7rem/1.7 var(--mono); font-stretch: 82%; color: var(--dim); text-align: right; }
+.foot .meta a { color: var(--muted); }
+
+/* responsive */
+@media (max-width: 1180px) {
+  .hero { grid-template-columns: minmax(0, 1fr); }
+  .hero-copy { max-width: 46rem; }
+  .receipts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rc:nth-child(3) { border-left: 0; } .rc:nth-child(n+3) { border-top: 1px solid var(--line); }
+  .fix { grid-template-columns: minmax(0, 1fr); }
+  .term pre { column-count: 1; }
+  .c-gw, .c-db, .c-sv, .c-gr { grid-column: span 12; }
+  .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); } .flow div::after { display: none; }
+  .faq { grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+}
+@media (max-width: 900px) {
+  .nav nav { display: none; }
+  .nav-cta { margin-left: auto; }
+  .de.big { grid-template-columns: minmax(0, 1fr); }
+  .de.mid3 { grid-column: span 6; }
+}
+@media (max-width: 640px) {
+  body { font-size: 16px; }
+  .nav { gap: .7rem; }
+  .nav-cta .ghost { display: none; }
+  .hero { padding-top: 1.4rem; gap: 1.6rem; }
+  h1 { font-size: clamp(2.45rem, 11.6vw, 3.2rem); margin: .8rem 0 1rem; }
+  .sub { font-size: 1.02rem; }
+  .ctas { margin: 1.2rem 0 .9rem; } .ctas .btn { flex: 1 1 auto; justify-content: center; }
+  .farm-wide { display: none; } .farm-tall { display: block; }
+  .farm { padding: 8px 8px 10px; border-radius: 14px; }
+  .farm-rail { flex-direction: column; align-items: flex-start; gap: .2rem; }
+  .verdict b { font-size: 1.75rem; }
+  .proof { display: none; }
+  .controls .variant { width: 100%; } .variant button { flex: 1; padding: .7rem .5rem; font-size: .84rem; }
+  .clock { margin-left: 0; }
+  .antchips { grid-template-columns: minmax(0, 1fr); }
+  .receipts { grid-template-columns: minmax(0, 1fr); } .rc { border-left: 0; border-top: 1px solid var(--line); } .rc:first-child { border-top: 0; }
+  .honest li { grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+  .grade { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gw { grid-template-columns: minmax(0, 1fr); } .gw .prov li { justify-content: flex-start; } .gw .gate::before, .gw .gate::after { display: none; }
+  .flow { grid-template-columns: minmax(0, 1fr); }
+  .foot .wrap { grid-template-columns: minmax(0, 1fr); } .foot .meta { text-align: left; }
+  .br { grid-template-columns: minmax(0, 1fr); } .br .k { grid-row: auto; }
+  .term pre { font-size: .66rem; max-height: 30rem; }
+  .term .ln { white-space: pre-wrap; padding-left: 11.5ch; text-indent: -11.5ch; overflow: visible; }
+  .term .c-t { font-size: .92em; }
+}
+@media (min-width: 1181px) and (max-height: 820px) {
+  .hero { padding-top: 1.2rem; }
+  h1 { font-size: clamp(2.6rem, 4.6vw, 4.3rem); margin: .8rem 0 1rem; }
+  .ctas { margin: 1.2rem 0 .9rem; }
+}
+@media print {
+  body::before { display: none; }
+  .nav nav, .nav-cta, .controls, .ticker, .relink { display: none !important; }
+  .js .term.arm .ln, .js .bars.arm .bar, .js .farm-svg .tag.on, .js .farm-svg .trail { opacity: 1 !important; transform: none !important; }
+  .faq details { break-inside: avoid; }
+  .sec, .honest { break-inside: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn, .brand svg, .variant .countdown, .verdict { transition: none !important; animation: none !important; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="ant" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 16l2.4-4 3.6-3.2M17 16l2.4 4 3.6 3.2M15.6 16l.6-4.8-.6-4.4M15.6 16l.6 4.8-.6 4.4M14.4 16l-2-3.8-4-2.6M14.4 16l-2 3.8-4 2.6M24.6 14.6l2.6-3.4 3.2.6M24.6 17.4l2.6 3.4 3.2-.6"/></g><g fill="currentColor"><ellipse cx="8.6" cy="16" rx="6" ry="4.4"/><circle cx="13.6" cy="16" r="1.3"/><ellipse cx="16.6" cy="16" rx="3.4" ry="2.3"/><ellipse cx="22.4" cy="16" rx="2.9" ry="2.6"/></g></symbol>
+  <symbol id="code" viewBox="0 0 16 16"><path d="M5.5 4 1.5 8l4 4M10.5 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="slides" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 11.5v2.5M5 14h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+  <symbol id="go" viewBox="0 0 16 16"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="replay" viewBox="0 0 16 16"><path d="M3.2 8a4.8 4.8 0 1 0 1.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M2.4 2.2v3.6H6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav">
+  <a class="brand" href="./" aria-label="Ant Farm, judge page home"><svg width="30" height="30" aria-hidden="true"><use href="#ant"/></svg>Ant Farm</a>
+  <nav aria-label="Sections"><a href="#race">The race</a><a href="#dead-ends">Dead ends</a><a href="#fix">The fix</a><a href="#built">How it is built</a><a href="#faq">Questions</a></nav>
+  <div class="nav-cta"><a class="btn sm ghost" href="deck.html"><svg width="15" height="15" aria-hidden="true"><use href="#slides"/></svg>Pitch deck</a><a class="btn sm primary" href="https://antfarm-ax.netlify.app">Open the app</a></div>
+</header>
+
+<main id="main">
+<div class="wrap hero">
+  <div class="hero-copy">
+    <p class="eyebrow"><i></i>Netlify Unwrapped 2026 · Week 2 · Work tools</p>
+    <h1>Your docs' newest readers <span class="hl">die quietly.</span> <span class="quiet">Ant Farm shows you where.</span></h1>
+    <p class="sub">AI agents increasingly read your docs. Ant Farm sends three of them at one docs task through <b>Netlify AI Gateway</b>, keeps every step in <b>Netlify Database</b>, and ranks the fixes by deaths. On our 25-page test site, <b class="n-no">0 of 3</b> solved it. With Markdown twins + llms.txt, <b class="n-ok">3 of 3</b> did, in <b>15 steps instead of 27</b>.</p>
+    <div class="ctas">
+      <a class="btn primary" href="https://antfarm-ax.netlify.app">Open the live app<svg width="16" height="16" aria-hidden="true"><use href="#go"/></svg></a>
+      <a class="btn" href="https://github.com/edycutjong/antfarm"><svg width="16" height="16" aria-hidden="true"><use href="#code"/></svg>Source on GitHub</a>
+      <a class="btn" href="deck.html"><svg width="16" height="16" aria-hidden="true"><use href="#slides"/></svg>Pitch deck</a>
+    </div>
+    <ul class="proof" aria-label="Proof points">
+      <li><b>3</b> providers, <b>1</b> Gateway</li>
+      <li><b class="g">0</b> provider keys in our code</li>
+      <li>every step replayable from Postgres</li>
+    </ul>
+  </div>
+
+  <figure class="hero-farm" id="race" aria-label="The recorded race, drawn as an ant farm">
+    <div class="farm" data-show="before">
+      <div class="farm-rail"><span>Acme Cloud docs · 25 pages · recorded 5 Dec 2026</span><span class="disclose">a test site, failures built in on purpose</span></div>
+      <div class="glass">
+        <svg class="farm-svg farm-wide" viewBox="0 0 820 470" role="img" aria-labelledby="hero-wide-t" data-layout="wide" data-race="before"><title id="hero-wide-t">The recorded race as an ant farm; dead ends glow red.</title><defs><linearGradient id="sand-hero-wide" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7a5a2a"/><stop offset=".35" stop-color="#5e4420"/><stop offset=".7" stop-color="#4a3418"/><stop offset="1" stop-color="#33240f"/></linearGradient><filter id="grain-hero-wide" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="4" result="n"/><feColorMatrix in="n" values="0 0 0 0 .95  0 0 0 0 .82  0 0 0 0 .58  0 0 0 .55 0"/><feComposite in2="SourceGraphic" operator="in"/></filter><radialGradient id="deadglow-hero-wide"><stop offset="0" stop-color="#ff5a4f" stop-opacity=".75"/><stop offset=".55" stop-color="#ff5a4f" stop-opacity=".18"/><stop offset="1" stop-color="#ff5a4f" stop-opacity="0"/></radialGradient><radialGradient id="okglow-hero-wide"><stop offset="0" stop-color="#86e08a" stop-opacity=".6"/><stop offset="1" stop-color="#86e08a" stop-opacity="0"/></radialGradient></defs><rect class="sky" width="820" height="62"/><path class="ground" d="M0 58 L0 58.8 L20 58.7 L40 58.9 L60 60.3 L80 59.9 L100 58 L120 57.7 L140 57.7 L160 56 L180 55.6 L200 57.2 L220 57.7 L240 57.6 L260 59.3 L280 60.5 L300 59.3 L320 58.7 L340 59.1 L360 57.7 L380 55.9 L400 56.4 L420 57 L440 56.3 L460 57.3 L480 59.5 L500 59.5 L520 59 L540 59.9 L560 59.6 L580 57.4 L600 56.8 L620 57.2 L640 56.2 L660 55.7 L680 57.6 L700 58.7 L720 58.3 L740 59.4 L760 60.6 L780 59.2 L800 57.9 L820 58.2 L820 470 L0 470Z" fill="url(#sand-hero-wide)"/><path class="ground-grain" d="M0 58 L0 58.8 L20 58.7 L40 58.9 L60 60.3 L80 59.9 L100 58 L120 57.7 L140 57.7 L160 56 L180 55.6 L200 57.2 L220 57.7 L240 57.6 L260 59.3 L280 60.5 L300 59.3 L320 58.7 L340 59.1 L360 57.7 L380 55.9 L400 56.4 L420 57 L440 56.3 L460 57.3 L480 59.5 L500 59.5 L520 59 L540 59.9 L560 59.6 L580 57.4 L600 56.8 L620 57.2 L640 56.2 L660 55.7 L680 57.6 L700 58.7 L720 58.3 L740 59.4 L760 60.6 L780 59.2 L800 57.9 L820 58.2 L820 470 L0 470Z" fill="#fff" filter="url(#grain-hero-wide)"/><g class="strata"><path class="stratum s1" d="M0 126.7 L0 129.1 L102.5 117.4 L205 127.2 L307.5 131.8 L410 130.5 L512.5 120 L615 122.7 L717.5 132.3 L820 131"/><path class="stratum s2" d="M0 195.3 L0 196.9 L102.5 201.4 L205 197 L307.5 188.7 L410 192.1 L512.5 202.5 L615 197.9 L717.5 191.9 L820 188"/><path class="stratum s3" d="M0 264 L0 263.5 L102.5 257.7 L205 261.7 L307.5 272.4 L410 264.6 L512.5 260.2 L615 257.5 L717.5 272.2 L820 266.1"/><path class="stratum s4" d="M0 332.7 L0 331.4 L102.5 341.8 L205 331.3 L307.5 328.6 L410 327.3 L512.5 341.9 L615 333.5 L717.5 330.2 L820 324.9"/><path class="stratum s5" d="M0 401.3 L0 398 L102.5 397.3 L205 397.4 L307.5 411.1 L410 400.8 L512.5 397.8 L615 395.1 L717.5 409 L820 404.4"/></g><path class="surface" d="M0 58 L0 58.8 L20 58.7 L40 58.9 L60 60.3 L80 59.9 L100 58 L120 57.7 L140 57.7 L160 56 L180 55.6 L200 57.2 L220 57.7 L240 57.6 L260 59.3 L280 60.5 L300 59.3 L320 58.7 L340 59.1 L360 57.7 L380 55.9 L400 56.4 L420 57 L440 56.3 L460 57.3 L480 59.5 L500 59.5 L520 59 L540 59.9 L560 59.6 L580 57.4 L600 56.8 L620 57.2 L640 56.2 L660 55.7 L680 57.6 L700 58.7 L720 58.3 L740 59.4 L760 60.6 L780 59.2 L800 57.9 L820 58.2"/><g class="tunnels" data-race="before"><path class="rim" d="M84 50 Q119.6 84 124 128"/><path class="tun" pathLength="1" data-key="gate~home" data-a="gate" data-b="home" data-s="55" data-e="1100" d="M84 50 Q119.6 84 124 128"/><path class="rim" d="M84 50 Q276.5 84 468 54"/><path class="tun" pathLength="1" data-key="gate~llms" data-a="gate" data-b="llms" data-s="46" data-e="1502" d="M84 50 Q276.5 84 468 54"/><path class="rim" d="M124 128 Q170.4 186 244 196"/><path class="tun" pathLength="1" data-key="home~networking" data-a="home" data-b="networking" data-s="1105" data-e="1599" d="M124 128 Q170.4 186 244 196"/><path class="rim" d="M244 196 Q160.4 236.8 128 324"/><path class="tun" pathLength="1" data-key="cd~networking" data-a="networking" data-b="cd" data-s="1605" data-e="2183" d="M244 196 Q160.4 236.8 128 324"/><path class="rim" d="M128 324 Q269.4 153 468 54"/><path class="tun" pathLength="1" data-key="cd~llms" data-a="cd" data-b="llms" data-s="2187" data-e="2744" d="M128 324 Q269.4 153 468 54"/><path class="rim" d="M468 54 Q581.4 183 612 352"/><path class="tun" pathLength="1" data-key="llms~v1" data-a="llms" data-b="v1" data-s="2535" data-e="3792" d="M468 54 Q581.4 183 612 352"/><path class="rim" d="M84 50 Q325.2 240.9 612 352"/><path class="tun" pathLength="1" data-key="gate~v1" data-a="gate" data-b="v1" data-s="3600" data-e="4962" d="M84 50 Q325.2 240.9 612 352"/><path class="rim" d="M612 352 Q657.6 290.2 648 214"/><path class="tun" pathLength="1" data-key="migrate~v1" data-a="v1" data-b="migrate" data-s="5695" data-e="6847" d="M612 352 Q657.6 290.2 648 214"/><path class="rim" d="M648 214 Q683.6 275.8 752 296"/><path class="tun" pathLength="1" data-key="dnsrec~migrate" data-a="migrate" data-b="dnsrec" data-s="6850" data-e="7769" d="M648 214 Q683.6 275.8 752 296"/><path class="rim" d="M752 296 Q685.9 179 560 132"/><path class="tun" pathLength="1" data-key="cli~dnsrec" data-a="dnsrec" data-b="cli" data-s="8877" data-e="10164" d="M752 296 Q685.9 179 560 132"/><path class="rim" d="M560 132 Q392.9 118.9 244 196"/><path class="tun" pathLength="1" data-key="cli~networking" data-a="cli" data-b="networking" data-s="10168" data-e="11067" d="M560 132 Q392.9 118.9 244 196"/><path class="rim" d="M128 324 Q289.7 343.4 436 272"/><path class="tun" pathLength="1" data-key="cd~tls" data-a="cd" data-b="tls" data-s="13754" data-e="14860" d="M128 324 Q289.7 343.4 436 272"/><path class="rim" d="M436 272 Q416.4 344.2 452 410"/><path class="tun" pathLength="1" data-key="dnsb~tls" data-a="tls" data-b="dnsb" data-s="17264" data-e="18174" d="M436 272 Q416.4 344.2 452 410"/><path class="trail trail-mid" data-at="1100" transform="translate(3.15 2.0999999999999996)" d="M84 50 Q119.6 84 124 128"/><path class="trail trail-top" data-at="1502" transform="translate(0.7 -4.199999999999999)" d="M84 50 Q276.5 84 468 54"/><path class="trail trail-mid" data-at="1599" transform="translate(3.15 2.0999999999999996)" d="M124 128 Q170.4 186 244 196"/><path class="trail trail-mid" data-at="2183" transform="translate(3.15 2.0999999999999996)" d="M244 196 Q160.4 236.8 128 324"/><path class="trail trail-mid" data-at="2744" transform="translate(3.15 2.0999999999999996)" d="M128 324 Q269.4 153 468 54"/><path class="trail trail-top" data-at="3792" transform="translate(0.7 -4.199999999999999)" d="M468 54 Q581.4 183 612 352"/><path class="trail trail-mid" data-at="4080" transform="translate(3.15 2.0999999999999996)" d="M468 54 Q581.4 183 612 352"/><path class="trail trail-cheap" data-at="4962" transform="translate(-3.8499999999999996 -1.75)" d="M84 50 Q325.2 240.9 612 352"/><path class="trail trail-top" data-at="6847" transform="translate(0.7 -4.199999999999999)" d="M612 352 Q657.6 290.2 648 214"/><path class="trail trail-top" data-at="7769" transform="translate(0.7 -4.199999999999999)" d="M648 214 Q683.6 275.8 752 296"/><path class="trail trail-top" data-at="10164" transform="translate(0.7 -4.199999999999999)" d="M752 296 Q685.9 179 560 132"/><path class="trail trail-top" data-at="11067" transform="translate(0.7 -4.199999999999999)" d="M560 132 Q392.9 118.9 244 196"/><path class="trail trail-top" data-at="12207" transform="translate(0.7 -4.199999999999999)" d="M244 196 Q160.4 236.8 128 324"/><path class="trail trail-top" data-at="14860" transform="translate(0.7 -4.199999999999999)" d="M128 324 Q289.7 343.4 436 272"/><path class="trail trail-top" data-at="18174" transform="translate(0.7 -4.199999999999999)" d="M436 272 Q416.4 344.2 452 410"/></g><g class="tunnels" data-race="after"><path class="rim" d="M84 50 Q119.6 84 124 128"/><path class="tun" pathLength="1" data-key="gate~home" data-a="gate" data-b="home" data-s="98" data-e="1130" d="M84 50 Q119.6 84 124 128"/><path class="rim" d="M84 50 Q276.5 84 468 54"/><path class="tun" pathLength="1" data-key="gate~llms" data-a="gate" data-b="llms" data-s="109" data-e="1666" d="M84 50 Q276.5 84 468 54"/><path class="rim" d="M124 128 Q170.4 186 244 196"/><path class="tun" pathLength="1" data-key="home~networking" data-a="home" data-b="networking" data-s="1141" data-e="1801" d="M124 128 Q170.4 186 244 196"/><path class="rim" d="M84 50 Q135.3 245.5 268 398"/><path class="tun" pathLength="1" data-key="cdmd~gate" data-a="gate" data-b="cdmd" data-s="1290" data-e="2371" d="M84 50 Q135.3 245.5 268 398"/><path class="rim" d="M244 196 Q160.4 236.8 128 324"/><path class="tun" pathLength="1" data-key="cd~networking" data-a="networking" data-b="cd" data-s="1813" data-e="2614" d="M244 196 Q160.4 236.8 128 324"/><path class="rim" d="M468 54 Q394.6 84 362 156"/><path class="tun" pathLength="1" data-key="llms~netidx" data-a="llms" data-b="netidx" data-s="1672" data-e="3103" d="M468 54 Q394.6 84 362 156"/><path class="rim" d="M128 324 Q212.8 333 268 398"/><path class="tun" pathLength="1" data-key="cd~cdmd" data-a="cd" data-b="cdmd" data-s="3292" data-e="3844" d="M128 324 Q212.8 333 268 398"/><path class="rim" d="M362 156 Q272.1 260.3 268 398"/><path class="tun" pathLength="1" data-key="cdmd~netidx" data-a="netidx" data-b="cdmd" data-s="4602" data-e="5626" d="M362 156 Q272.1 260.3 268 398"/><path class="trail trail-mid" data-at="1130" transform="translate(3.15 2.0999999999999996)" d="M84 50 Q119.6 84 124 128"/><path class="trail trail-top" data-at="1666" transform="translate(0.7 -4.199999999999999)" d="M84 50 Q276.5 84 468 54"/><path class="trail trail-mid" data-at="1801" transform="translate(3.15 2.0999999999999996)" d="M124 128 Q170.4 186 244 196"/><path class="trail trail-cheap" data-at="2371" transform="translate(-3.8499999999999996 -1.75)" d="M84 50 Q135.3 245.5 268 398"/><path class="trail trail-mid" data-at="2614" transform="translate(3.15 2.0999999999999996)" d="M244 196 Q160.4 236.8 128 324"/><path class="trail trail-top" data-at="3103" transform="translate(0.7 -4.199999999999999)" d="M468 54 Q394.6 84 362 156"/><path class="trail trail-mid" data-at="3844" transform="translate(3.15 2.0999999999999996)" d="M128 324 Q212.8 333 268 398"/><path class="trail trail-top" data-at="5626" transform="translate(0.7 -4.199999999999999)" d="M362 156 Q272.1 260.3 268 398"/></g><g class="ch k-gate" data-node="gate" data-in-before="1" data-in-after="1"><ellipse class="hole" cx="84" cy="56" rx="13" ry="6"/><g class="sign" transform="translate(54 16)"><line x1="8" y1="10" x2="8" y2="30"/><rect width="44" height="14" rx="2"/><text x="22" y="10.5">/acme/</text></g></g><g class="ch k-page" data-node="home" data-in-before="1" data-in-after="1"><circle class="glow-dead" cx="124" cy="128" r="40" fill="url(#deadglow-hero-wide)"/><circle class="glow-ok" cx="124" cy="128" r="36" fill="url(#okglow-hero-wide)"/><ellipse class="rimc" cx="124" cy="128" rx="24" ry="15.5"/><ellipse class="cav" cx="124" cy="128" rx="21" ry="13"/><text class="lab" x="124" y="158" text-anchor="middle">home</text></g><g class="ch k-file" data-node="llms" data-in-before="1" data-in-after="1" data-hit-before="1502"><circle class="glow-dead" cx="468" cy="54" r="34" fill="url(#deadglow-hero-wide)"/><circle class="glow-ok" cx="468" cy="54" r="30" fill="url(#okglow-hero-wide)"/><ellipse class="pit" cx="468" cy="58" rx="15" ry="7"/><rect class="file" x="460" y="47" width="16" height="16" rx="2" transform="rotate(45 468 55)"/><g class="sign" transform="translate(432 14)"><line x1="36" y1="14" x2="36" y2="34"/><rect width="72" height="15" rx="2"/><text x="36" y="11">/llms.txt</text></g></g><g class="ch k-page" data-node="networking" data-in-before="1" data-in-after="1"><circle class="glow-dead" cx="244" cy="196" r="40" fill="url(#deadglow-hero-wide)"/><circle class="glow-ok" cx="244" cy="196" r="36" fill="url(#okglow-hero-wide)"/><ellipse class="rimc" cx="244" cy="196" rx="24" ry="15.5"/><ellipse class="cav" cx="244" cy="196" rx="21" ry="13"/><text class="lab" x="244" y="226" text-anchor="middle">networking/</text></g><g class="ch k-twin" data-node="netidx" data-in-before="0" data-in-after="1"><circle class="glow-dead" cx="362" cy="156" r="40" fill="url(#deadglow-hero-wide)"/><circle class="glow-ok" cx="362" cy="156" r="36" fill="url(#okglow-hero-wide)"/><ellipse class="rimc" cx="362" cy="156" rx="24" ry="15.5"/><ellipse class="cav" cx="362" cy="156" rx="21" ry="13"/><rect class="twin" x="357" y="151" width="10" height="10" rx="1.5"/><text class="lab" x="362" y="186" text-anchor="middle">networking/index.md</text></g><g class="ch k-js" data-node="cd" data-in-before="1" data-in-after="1" data-hit-before="2183" data-hit-after="2614"><circle class="glow-dead" cx="128" cy="324" r="40" fill="url(#deadglow-hero-wide)"/><circle class="glow-ok" cx="128" cy="324" r="36" fill="url(#okglow-hero-wide)"/><ellipse class="rimc" cx="128" cy="324" rx="24" ry="15.5"/><ellipse class="cav" cx="128" cy="324" rx="21" ry="13"/><text class="lab" x="128" y="354" text-anchor="middle">custom-domains</text></g><g class="ch k-twin" data-node="cdmd" data-in-before="0" data-in-after="1"><circle class="glow-dead" cx="268" cy="398" r="40" fill="url(#deadglow-hero-wide)"/><circle class="glow-ok" cx="268" cy="398" r="36" fill="url(#okglow-hero-wide)"/><ellipse class="rimc" cx="268" cy="398" rx="24" ry="15.5"/><ellipse class="cav" cx="268" cy="398" rx="21" ry="13"/><rect class="twin" x="263" y="393" width="10" height="10" rx="1.5"/><text class="lab" x="268" y="428" text-anchor="middle">custom-domains.md</text></g><g class="ch k-page" data-node="tls" data-in-before="1" data-in-after="0"><circle class="glow-dead" cx="436" cy="272" r="40" fill="url(#deadglow-hero-wide)"/><circle class="glow-ok" cx="436" cy="272" r="36" fill="url(#okglow-hero-wide)"/><ellipse class="rimc" cx="436" cy="272" rx="24" ry="15.5"/><ellipse class="cav" cx="436" cy="272" rx="21" ry="13"/><text class="lab" x="436" y="302" text-anchor="middle">tls</text></g><g class="ch k-page" data-node="dnsb" data-in-before="1" data-in-after="0"><circle class="glow-dead" cx="452" cy="410" r="40" fill="url(#deadglow-hero-wide)"/><circle class="glow-ok" cx="452" cy="410" r="36" fill="url(#okglow-hero-wide)"/><ellipse class="rimc" cx="452" cy="410" rx="24" ry="15.5"/><ellipse class="cav" cx="452" cy="410" rx="21" ry="13"/><text class="lab" x="452" y="440" text-anchor="middle">dns-basics</text></g><g class="ch k-orphan" data-node="v1" data-in-before="1" data-in-after="0"><circle class="glow-dead" cx="612" cy="352" r="40" fill="url(#deadglow-hero-wide)"/><circle class="glow-ok" cx="612" cy="352" r="36" fill="url(#okglow-hero-wide)"/><ellipse class="rimc" cx="612" cy="352" rx="24" ry="15.5"/><ellipse class="cav" cx="612" cy="352" rx="21" ry="13"/><text class="lab" x="612" y="382" text-anchor="middle">custom-domains-v1</text></g><g class="ch k-page" data-node="migrate" data-in-before="1" data-in-after="0"><circle class="glow-dead" cx="648" cy="214" r="40" fill="url(#deadglow-hero-wide)"/><circle class="glow-ok" cx="648" cy="214" r="36" fill="url(#okglow-hero-wide)"/><ellipse class="rimc" cx="648" cy="214" rx="24" ry="15.5"/><ellipse class="cav" cx="648" cy="214" rx="21" ry="13"/><text class="lab" x="648" y="244" text-anchor="middle">migrate-v2</text></g><g class="ch k-page" data-node="cli" data-in-before="1" data-in-after="0"><circle class="glow-dead" cx="560" cy="132" r="40" fill="url(#deadglow-hero-wide)"/><circle class="glow-ok" cx="560" cy="132" r="36" fill="url(#okglow-hero-wide)"/><ellipse class="rimc" cx="560" cy="132" rx="24" ry="15.5"/><ellipse class="cav" cx="560" cy="132" rx="21" ry="13"/><text class="lab" x="560" y="162" text-anchor="middle">cli</text></g><g class="ch k-missing" data-node="dnsrec" data-in-before="1" data-in-after="0" data-hit-before="7769"><circle class="glow-dead" cx="752" cy="296" r="40" fill="url(#deadglow-hero-wide)"/><circle class="glow-ok" cx="752" cy="296" r="36" fill="url(#okglow-hero-wide)"/><ellipse class="rimc" cx="752" cy="296" rx="24" ry="15.5"/><ellipse class="cav" cx="752" cy="296" rx="21" ry="13"/><text class="lab" x="752" y="326" text-anchor="middle">dns-records</text></g><g class="tags"><g class="tag dead" data-race="before" data-at="2183"><line class="stem" x1="128" y1="271" x2="128" y2="324"/><rect x="22" y="248" width="190" height="23" rx="5"/><text x="31" y="263.4">0 words without JavaScript</text></g><g class="tag dead" data-race="before" data-at="1502"><line class="stem" x1="514" y1="35" x2="468" y2="54"/><rect x="508" y="12" width="217" height="23" rx="5"/><text x="517" y="27.4">/llms.txt: 404, does not exist</text></g><g class="tag dead" data-race="before" data-at="7769"><line class="stem" x1="752" y1="269" x2="752" y2="296"/><rect x="694" y="246" width="111" height="23" rx="5"/><text x="703" y="261.4">404: dead link</text></g><g class="tag dead" data-race="before" data-at="5091"><line class="stem" x1="612" y1="420" x2="612" y2="352"/><rect x="566" y="420" width="230" height="23" rx="5"/><text x="575" y="435.4">outdated page: old values copied</text></g><g class="tag muted" data-race="after" data-at="2614"><line class="stem" x1="128" y1="271" x2="128" y2="324"/><rect x="10" y="248" width="276" height="23" rx="5"/><text x="19" y="263.4">0 words without JavaScript · twin added</text></g><g class="tag ok" data-race="after" data-at="4708"><line class="stem" x1="268" y1="436" x2="268" y2="398"/><rect x="64" y="436" width="250" height="23" rx="5"/><text x="73" y="451.4">solved here: 3 of 3 cited this twin</text></g></g><g class="ants"><g class="ant ant-cheap dead" data-ant="cheap" transform="translate(601 347) rotate(30)"><circle class="ping" r="9"/><circle class="burst" r="8"/><g class="ant-body" transform="scale(1.5)"><g transform="translate(2 0)"><g class="legs legs-a"><path d="M2 -1 L6 -6 L10 -9"/><path d="M0 1 L0 7 L-2 11"/><path d="M-2 -1 L-6 -6 L-11 -8"/></g></g><g transform="translate(2 0)"><g class="legs legs-b"><path d="M2 1 L6 6 L10 9"/><path d="M0 -1 L0 -7 L-2 -11"/><path d="M-2 1 L-6 6 L-11 8"/></g></g><path class="antennae" d="M9.5 -1.6 Q12 -6 16 -7 M9.5 1.6 Q12 6 16 7"/><ellipse class="seg" cx="-8" cy="0" rx="6.4" ry="4.6"/><circle class="seg" cx="-1.4" cy="0" r="1.5"/><ellipse class="seg" cx="2.4" cy="0" rx="3.4" ry="2.3"/><ellipse class="seg" cx="7.8" cy="0" rx="3" ry="2.7"/></g></g><g class="ant ant-mid dead" data-ant="mid" transform="translate(621 358) rotate(64)"><circle class="ping" r="9"/><circle class="burst" r="8"/><g class="ant-body" transform="scale(1.5)"><g transform="translate(2 0)"><g class="legs legs-a"><path d="M2 -1 L6 -6 L10 -9"/><path d="M0 1 L0 7 L-2 11"/><path d="M-2 -1 L-6 -6 L-11 -8"/></g></g><g transform="translate(2 0)"><g class="legs legs-b"><path d="M2 1 L6 6 L10 9"/><path d="M0 -1 L0 -7 L-2 -11"/><path d="M-2 1 L-6 6 L-11 8"/></g></g><path class="antennae" d="M9.5 -1.6 Q12 -6 16 -7 M9.5 1.6 Q12 6 16 7"/><ellipse class="seg" cx="-8" cy="0" rx="6.4" ry="4.6"/><circle class="seg" cx="-1.4" cy="0" r="1.5"/><ellipse class="seg" cx="2.4" cy="0" rx="3.4" ry="2.3"/><ellipse class="seg" cx="7.8" cy="0" rx="3" ry="2.7"/></g></g><g class="ant ant-top dead" data-ant="top" transform="translate(454 398) rotate(83)"><circle class="ping" r="9"/><circle class="burst" r="8"/><g class="ant-body" transform="scale(1.5)"><g transform="translate(2 0)"><g class="legs legs-a"><path d="M2 -1 L6 -6 L10 -9"/><path d="M0 1 L0 7 L-2 11"/><path d="M-2 -1 L-6 -6 L-11 -8"/></g></g><g transform="translate(2 0)"><g class="legs legs-b"><path d="M2 1 L6 6 L10 9"/><path d="M0 -1 L0 -7 L-2 -11"/><path d="M-2 1 L-6 6 L-11 8"/></g></g><path class="antennae" d="M9.5 -1.6 Q12 -6 16 -7 M9.5 1.6 Q12 6 16 7"/><ellipse class="seg" cx="-8" cy="0" rx="6.4" ry="4.6"/><circle class="seg" cx="-1.4" cy="0" r="1.5"/><ellipse class="seg" cx="2.4" cy="0" rx="3.4" ry="2.3"/><ellipse class="seg" cx="7.8" cy="0" rx="3" ry="2.7"/></g></g></g></svg>
+        <svg class="farm-svg farm-tall" viewBox="0 0 400 560" role="img" aria-labelledby="hero-tall-t" data-layout="tall" data-race="before"><title id="hero-tall-t">The recorded race as an ant farm; dead ends glow red.</title><defs><linearGradient id="sand-hero-tall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7a5a2a"/><stop offset=".35" stop-color="#5e4420"/><stop offset=".7" stop-color="#4a3418"/><stop offset="1" stop-color="#33240f"/></linearGradient><filter id="grain-hero-tall" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" seed="4" result="n"/><feColorMatrix in="n" values="0 0 0 0 .95  0 0 0 0 .82  0 0 0 0 .58  0 0 0 .55 0"/><feComposite in2="SourceGraphic" operator="in"/></filter><radialGradient id="deadglow-hero-tall"><stop offset="0" stop-color="#ff5a4f" stop-opacity=".75"/><stop offset=".55" stop-color="#ff5a4f" stop-opacity=".18"/><stop offset="1" stop-color="#ff5a4f" stop-opacity="0"/></radialGradient><radialGradient id="okglow-hero-tall"><stop offset="0" stop-color="#86e08a" stop-opacity=".6"/><stop offset="1" stop-color="#86e08a" stop-opacity="0"/></radialGradient></defs><rect class="sky" width="400" height="62"/><path class="ground" d="M0 58 L0 58.8 L20 58.7 L40 58.9 L60 60.3 L80 59.9 L100 58 L120 57.7 L140 57.7 L160 56 L180 55.6 L200 57.2 L220 57.7 L240 57.6 L260 59.3 L280 60.5 L300 59.3 L320 58.7 L340 59.1 L360 57.7 L380 55.9 L400 56.4 L400 560 L0 560Z" fill="url(#sand-hero-tall)"/><path class="ground-grain" d="M0 58 L0 58.8 L20 58.7 L40 58.9 L60 60.3 L80 59.9 L100 58 L120 57.7 L140 57.7 L160 56 L180 55.6 L200 57.2 L220 57.7 L240 57.6 L260 59.3 L280 60.5 L300 59.3 L320 58.7 L340 59.1 L360 57.7 L380 55.9 L400 56.4 L400 560 L0 560Z" fill="#fff" filter="url(#grain-hero-tall)"/><g class="strata"><path class="stratum s1" d="M0 141.7 L0 144.1 L50 135.3 L100 132.3 L150 137.7 L200 142.1 L250 142.6 L300 146 L350 150.6 L400 147.2"/><path class="stratum s2" d="M0 225.3 L0 226.9 L50 227.4 L100 231.2 L150 233.9 L200 228 L250 219.3 L300 218.2 L350 221.6 L400 222.2"/><path class="stratum s3" d="M0 309 L0 308.5 L50 301.2 L100 302.5 L150 306.2 L200 306.6 L250 309.3 L300 316.5 L350 318.4 L400 311.3"/><path class="stratum s4" d="M0 392.7 L0 391.4 L50 395.2 L100 401.6 L150 400.5 L200 392.1 L250 387.3 L300 388.4 L350 387.9 L400 386.8"/><path class="stratum s5" d="M0 476.3 L0 473 L50 470.3 L100 472.2 L150 471.6 L200 472 L250 479.2 L300 485.9 L350 483.2 L400 476.6"/></g><path class="surface" d="M0 58 L0 58.8 L20 58.7 L40 58.9 L60 60.3 L80 59.9 L100 58 L120 57.7 L140 57.7 L160 56 L180 55.6 L200 57.2 L220 57.7 L240 57.6 L260 59.3 L280 60.5 L300 59.3 L320 58.7 L340 59.1 L360 57.7 L380 55.9 L400 56.4"/><g class="tunnels" data-race="before"><path class="rim" d="M40 50 Q71.4 84 74 122"/><path class="tun" pathLength="1" data-key="gate~home" data-a="gate" data-b="home" data-s="55" data-e="1100" d="M40 50 Q71.4 84 74 122"/><path class="rim" d="M40 50 Q170.7 84 300 54"/><path class="tun" pathLength="1" data-key="gate~llms" data-a="gate" data-b="llms" data-s="46" data-e="1502" d="M40 50 Q170.7 84 300 54"/><path class="rim" d="M74 122 Q99.6 168.2 150 184"/><path class="tun" pathLength="1" data-key="home~networking" data-a="home" data-b="networking" data-s="1105" data-e="1599" d="M74 122 Q99.6 168.2 150 184"/><path class="rim" d="M150 184 Q82.8 224.4 62 300"/><path class="tun" pathLength="1" data-key="cd~networking" data-a="networking" data-b="cd" data-s="1605" data-e="2183" d="M150 184 Q82.8 224.4 62 300"/><path class="rim" d="M62 300 Q147.9 145 300 54"/><path class="tun" pathLength="1" data-key="cd~llms" data-a="cd" data-b="llms" data-s="2187" data-e="2744" d="M62 300 Q147.9 145 300 54"/><path class="rim" d="M300 54 Q346 229 300 404"/><path class="tun" pathLength="1" data-key="llms~v1" data-a="llms" data-b="v1" data-s="2535" data-e="3792" d="M300 54 Q346 229 300 404"/><path class="rim" d="M40 50 Q132.9 254.2 300 404"/><path class="tun" pathLength="1" data-key="gate~v1" data-a="gate" data-b="v1" data-s="3600" data-e="4962" d="M40 50 Q132.9 254.2 300 404"/><path class="rim" d="M300 404 Q363.6 308.8 344 196"/><path class="tun" pathLength="1" data-key="migrate~v1" data-a="v1" data-b="migrate" data-s="5695" data-e="6847" d="M300 404 Q363.6 308.8 344 196"/><path class="rim" d="M344 196 Q325 258 354 316"/><path class="tun" pathLength="1" data-key="dnsrec~migrate" data-a="migrate" data-b="dnsrec" data-s="6850" data-e="7769" d="M344 196 Q325 258 354 316"/><path class="rim" d="M354 316 Q388.8 211.6 342 112"/><path class="tun" pathLength="1" data-key="cli~dnsrec" data-a="dnsrec" data-b="cli" data-s="8877" data-e="10164" d="M354 316 Q388.8 211.6 342 112"/><path class="rim" d="M342 112 Q231.6 109.6 150 184"/><path class="tun" pathLength="1" data-key="cli~networking" data-a="cli" data-b="networking" data-s="10168" data-e="11067" d="M342 112 Q231.6 109.6 150 184"/><path class="rim" d="M62 300 Q169.6 321 262 262"/><path class="tun" pathLength="1" data-key="cd~tls" data-a="cd" data-b="tls" data-s="13754" data-e="14860" d="M62 300 Q169.6 321 262 262"/><path class="rim" d="M262 262 Q184.8 364.3 196 492"/><path class="tun" pathLength="1" data-key="dnsb~tls" data-a="tls" data-b="dnsb" data-s="17264" data-e="18174" d="M262 262 Q184.8 364.3 196 492"/><path class="trail trail-mid" data-at="1100" transform="translate(3.15 2.0999999999999996)" d="M40 50 Q71.4 84 74 122"/><path class="trail trail-top" data-at="1502" transform="translate(0.7 -4.199999999999999)" d="M40 50 Q170.7 84 300 54"/><path class="trail trail-mid" data-at="1599" transform="translate(3.15 2.0999999999999996)" d="M74 122 Q99.6 168.2 150 184"/><path class="trail trail-mid" data-at="2183" transform="translate(3.15 2.0999999999999996)" d="M150 184 Q82.8 224.4 62 300"/><path class="trail trail-mid" data-at="2744" transform="translate(3.15 2.0999999999999996)" d="M62 300 Q147.9 145 300 54"/><path class="trail trail-top" data-at="3792" transform="translate(0.7 -4.199999999999999)" d="M300 54 Q346 229 300 404"/><path class="trail trail-mid" data-at="4080" transform="translate(3.15 2.0999999999999996)" d="M300 54 Q346 229 300 404"/><path class="trail trail-cheap" data-at="4962" transform="translate(-3.8499999999999996 -1.75)" d="M40 50 Q132.9 254.2 300 404"/><path class="trail trail-top" data-at="6847" transform="translate(0.7 -4.199999999999999)" d="M300 404 Q363.6 308.8 344 196"/><path class="trail trail-top" data-at="7769" transform="translate(0.7 -4.199999999999999)" d="M344 196 Q325 258 354 316"/><path class="trail trail-top" data-at="10164" transform="translate(0.7 -4.199999999999999)" d="M354 316 Q388.8 211.6 342 112"/><path class="trail trail-top" data-at="11067" transform="translate(0.7 -4.199999999999999)" d="M342 112 Q231.6 109.6 150 184"/><path class="trail trail-top" data-at="12207" transform="translate(0.7 -4.199999999999999)" d="M150 184 Q82.8 224.4 62 300"/><path class="trail trail-top" data-at="14860" transform="translate(0.7 -4.199999999999999)" d="M62 300 Q169.6 321 262 262"/><path class="trail trail-top" data-at="18174" transform="translate(0.7 -4.199999999999999)" d="M262 262 Q184.8 364.3 196 492"/></g><g class="tunnels" data-race="after"><path class="rim" d="M40 50 Q71.4 84 74 122"/><path class="tun" pathLength="1" data-key="gate~home" data-a="gate" data-b="home" data-s="98" data-e="1130" d="M40 50 Q71.4 84 74 122"/><path class="rim" d="M40 50 Q170.7 84 300 54"/><path class="tun" pathLength="1" data-key="gate~llms" data-a="gate" data-b="llms" data-s="109" data-e="1666" d="M40 50 Q170.7 84 300 54"/><path class="rim" d="M74 122 Q99.6 168.2 150 184"/><path class="tun" pathLength="1" data-key="home~networking" data-a="home" data-b="networking" data-s="1141" data-e="1801" d="M74 122 Q99.6 168.2 150 184"/><path class="rim" d="M40 50 Q55.7 229.6 158 378"/><path class="tun" pathLength="1" data-key="cdmd~gate" data-a="gate" data-b="cdmd" data-s="1290" data-e="2371" d="M40 50 Q55.7 229.6 158 378"/><path class="rim" d="M150 184 Q82.8 224.4 62 300"/><path class="tun" pathLength="1" data-key="cd~networking" data-a="networking" data-b="cd" data-s="1813" data-e="2614" d="M150 184 Q82.8 224.4 62 300"/><path class="rim" d="M300 54 Q263.8 95.2 266 150"/><path class="tun" pathLength="1" data-key="llms~netidx" data-a="llms" data-b="netidx" data-s="1672" data-e="3103" d="M300 54 Q263.8 95.2 266 150"/><path class="rim" d="M62 300 Q125.6 319.8 158 378"/><path class="tun" pathLength="1" data-key="cd~cdmd" data-a="cd" data-b="cdmd" data-s="3292" data-e="3844" d="M62 300 Q125.6 319.8 158 378"/><path class="rim" d="M266 150 Q170.4 244.3 158 378"/><path class="tun" pathLength="1" data-key="cdmd~netidx" data-a="netidx" data-b="cdmd" data-s="4602" data-e="5626" d="M266 150 Q170.4 244.3 158 378"/><path class="trail trail-mid" data-at="1130" transform="translate(3.15 2.0999999999999996)" d="M40 50 Q71.4 84 74 122"/><path class="trail trail-top" data-at="1666" transform="translate(0.7 -4.199999999999999)" d="M40 50 Q170.7 84 300 54"/><path class="trail trail-mid" data-at="1801" transform="translate(3.15 2.0999999999999996)" d="M74 122 Q99.6 168.2 150 184"/><path class="trail trail-cheap" data-at="2371" transform="translate(-3.8499999999999996 -1.75)" d="M40 50 Q55.7 229.6 158 378"/><path class="trail trail-mid" data-at="2614" transform="translate(3.15 2.0999999999999996)" d="M150 184 Q82.8 224.4 62 300"/><path class="trail trail-top" data-at="3103" transform="translate(0.7 -4.199999999999999)" d="M300 54 Q263.8 95.2 266 150"/><path class="trail trail-mid" data-at="3844" transform="translate(3.15 2.0999999999999996)" d="M62 300 Q125.6 319.8 158 378"/><path class="trail trail-top" data-at="5626" transform="translate(0.7 -4.199999999999999)" d="M266 150 Q170.4 244.3 158 378"/></g><g class="ch k-gate" data-node="gate" data-in-before="1" data-in-after="1"><ellipse class="hole" cx="40" cy="56" rx="13" ry="6"/><g class="sign" transform="translate(10 16)"><line x1="8" y1="10" x2="8" y2="30"/><rect width="44" height="14" rx="2"/><text x="22" y="10.5">/acme/</text></g></g><g class="ch k-page" data-node="home" data-in-before="1" data-in-after="1"><circle class="glow-dead" cx="74" cy="122" r="40" fill="url(#deadglow-hero-tall)"/><circle class="glow-ok" cx="74" cy="122" r="36" fill="url(#okglow-hero-tall)"/><ellipse class="rimc" cx="74" cy="122" rx="24" ry="15.5"/><ellipse class="cav" cx="74" cy="122" rx="21" ry="13"/><text class="lab" x="74" y="152" text-anchor="middle">home</text></g><g class="ch k-file" data-node="llms" data-in-before="1" data-in-after="1" data-hit-before="1502"><circle class="glow-dead" cx="300" cy="54" r="34" fill="url(#deadglow-hero-tall)"/><circle class="glow-ok" cx="300" cy="54" r="30" fill="url(#okglow-hero-tall)"/><ellipse class="pit" cx="300" cy="58" rx="15" ry="7"/><rect class="file" x="292" y="47" width="16" height="16" rx="2" transform="rotate(45 300 55)"/><g class="sign" transform="translate(264 14)"><line x1="36" y1="14" x2="36" y2="34"/><rect width="72" height="15" rx="2"/><text x="36" y="11">/llms.txt</text></g></g><g class="ch k-page" data-node="networking" data-in-before="1" data-in-after="1"><circle class="glow-dead" cx="150" cy="184" r="40" fill="url(#deadglow-hero-tall)"/><circle class="glow-ok" cx="150" cy="184" r="36" fill="url(#okglow-hero-tall)"/><ellipse class="rimc" cx="150" cy="184" rx="24" ry="15.5"/><ellipse class="cav" cx="150" cy="184" rx="21" ry="13"/><text class="lab" x="150" y="214" text-anchor="middle">networking/</text></g><g class="ch k-twin" data-node="netidx" data-in-before="0" data-in-after="1"><circle class="glow-dead" cx="266" cy="150" r="40" fill="url(#deadglow-hero-tall)"/><circle class="glow-ok" cx="266" cy="150" r="36" fill="url(#okglow-hero-tall)"/><ellipse class="rimc" cx="266" cy="150" rx="24" ry="15.5"/><ellipse class="cav" cx="266" cy="150" rx="21" ry="13"/><rect class="twin" x="261" y="145" width="10" height="10" rx="1.5"/><text class="lab" x="266" y="180" text-anchor="middle">networking/index.md</text></g><g class="ch k-js" data-node="cd" data-in-before="1" data-in-after="1" data-hit-before="2183" data-hit-after="2614"><circle class="glow-dead" cx="62" cy="300" r="40" fill="url(#deadglow-hero-tall)"/><circle class="glow-ok" cx="62" cy="300" r="36" fill="url(#okglow-hero-tall)"/><ellipse class="rimc" cx="62" cy="300" rx="24" ry="15.5"/><ellipse class="cav" cx="62" cy="300" rx="21" ry="13"/><text class="lab" x="62" y="330" text-anchor="middle">custom-domains</text></g><g class="ch k-twin" data-node="cdmd" data-in-before="0" data-in-after="1"><circle class="glow-dead" cx="158" cy="378" r="40" fill="url(#deadglow-hero-tall)"/><circle class="glow-ok" cx="158" cy="378" r="36" fill="url(#okglow-hero-tall)"/><ellipse class="rimc" cx="158" cy="378" rx="24" ry="15.5"/><ellipse class="cav" cx="158" cy="378" rx="21" ry="13"/><rect class="twin" x="153" y="373" width="10" height="10" rx="1.5"/><text class="lab" x="158" y="408" text-anchor="middle">custom-domains.md</text></g><g class="ch k-page" data-node="tls" data-in-before="1" data-in-after="0"><circle class="glow-dead" cx="262" cy="262" r="40" fill="url(#deadglow-hero-tall)"/><circle class="glow-ok" cx="262" cy="262" r="36" fill="url(#okglow-hero-tall)"/><ellipse class="rimc" cx="262" cy="262" rx="24" ry="15.5"/><ellipse class="cav" cx="262" cy="262" rx="21" ry="13"/><text class="lab" x="262" y="292" text-anchor="middle">tls</text></g><g class="ch k-page" data-node="dnsb" data-in-before="1" data-in-after="0"><circle class="glow-dead" cx="196" cy="492" r="40" fill="url(#deadglow-hero-tall)"/><circle class="glow-ok" cx="196" cy="492" r="36" fill="url(#okglow-hero-tall)"/><ellipse class="rimc" cx="196" cy="492" rx="24" ry="15.5"/><ellipse class="cav" cx="196" cy="492" rx="21" ry="13"/><text class="lab" x="196" y="522" text-anchor="middle">dns-basics</text></g><g class="ch k-orphan" data-node="v1" data-in-before="1" data-in-after="0"><circle class="glow-dead" cx="300" cy="404" r="40" fill="url(#deadglow-hero-tall)"/><circle class="glow-ok" cx="300" cy="404" r="36" fill="url(#okglow-hero-tall)"/><ellipse class="rimc" cx="300" cy="404" rx="24" ry="15.5"/><ellipse class="cav" cx="300" cy="404" rx="21" ry="13"/><text class="lab" x="300" y="434" text-anchor="middle">custom-domains-v1</text></g><g class="ch k-page" data-node="migrate" data-in-before="1" data-in-after="0"><circle class="glow-dead" cx="344" cy="196" r="40" fill="url(#deadglow-hero-tall)"/><circle class="glow-ok" cx="344" cy="196" r="36" fill="url(#okglow-hero-tall)"/><ellipse class="rimc" cx="344" cy="196" rx="24" ry="15.5"/><ellipse class="cav" cx="344" cy="196" rx="21" ry="13"/><text class="lab" x="344" y="226" text-anchor="middle">migrate-v2</text></g><g class="ch k-page" data-node="cli" data-in-before="1" data-in-after="0"><circle class="glow-dead" cx="342" cy="112" r="40" fill="url(#deadglow-hero-tall)"/><circle class="glow-ok" cx="342" cy="112" r="36" fill="url(#okglow-hero-tall)"/><ellipse class="rimc" cx="342" cy="112" rx="24" ry="15.5"/><ellipse class="cav" cx="342" cy="112" rx="21" ry="13"/><text class="lab" x="342" y="142" text-anchor="middle">cli</text></g><g class="ch k-missing" data-node="dnsrec" data-in-before="1" data-in-after="0" data-hit-before="7769"><circle class="glow-dead" cx="354" cy="316" r="40" fill="url(#deadglow-hero-tall)"/><circle class="glow-ok" cx="354" cy="316" r="36" fill="url(#okglow-hero-tall)"/><ellipse class="rimc" cx="354" cy="316" rx="24" ry="15.5"/><ellipse class="cav" cx="354" cy="316" rx="21" ry="13"/><text class="lab" x="354" y="346" text-anchor="middle">dns-records</text></g><g class="tags"><g class="tag dead" data-race="before" data-at="2183"><line class="stem" x1="62" y1="254" x2="62" y2="300"/><rect x="8" y="232" width="183" height="22" rx="5"/><text x="17" y="246.7">0 words without JavaScript</text></g><g class="tag dead" data-race="before" data-at="1502"><line class="stem" x1="300" y1="32" x2="300" y2="54"/><rect x="168" y="10" width="209" height="22" rx="5"/><text x="177" y="24.7">/llms.txt: 404, does not exist</text></g><g class="tag dead" data-race="before" data-at="7769"><line class="stem" x1="313" y1="332" x2="354" y2="316"/><rect x="212" y="332" width="107" height="22" rx="5"/><text x="221" y="346.7">404: dead link</text></g><g class="tag dead" data-race="before" data-at="5091"><line class="stem" x1="300" y1="440" x2="300" y2="404"/><rect x="178" y="440" width="222" height="22" rx="5"/><text x="187" y="454.7">outdated page: old values copied</text></g><g class="tag muted" data-race="after" data-at="2614"><line class="stem" x1="62" y1="254" x2="62" y2="300"/><rect x="6" y="232" width="266" height="22" rx="5"/><text x="15" y="246.7">0 words without JavaScript · twin added</text></g><g class="tag ok" data-race="after" data-at="4708"><line class="stem" x1="158" y1="420" x2="158" y2="378"/><rect x="12" y="420" width="241" height="22" rx="5"/><text x="21" y="434.7">solved here: 3 of 3 cited this twin</text></g></g><g class="ants"><g class="ant ant-cheap dead" data-ant="cheap" transform="translate(289 399) rotate(54)"><circle class="ping" r="9"/><circle class="burst" r="8"/><g class="ant-body" transform="scale(1.5)"><g transform="translate(2 0)"><g class="legs legs-a"><path d="M2 -1 L6 -6 L10 -9"/><path d="M0 1 L0 7 L-2 11"/><path d="M-2 -1 L-6 -6 L-11 -8"/></g></g><g transform="translate(2 0)"><g class="legs legs-b"><path d="M2 1 L6 6 L10 9"/><path d="M0 -1 L0 -7 L-2 -11"/><path d="M-2 1 L-6 6 L-11 8"/></g></g><path class="antennae" d="M9.5 -1.6 Q12 -6 16 -7 M9.5 1.6 Q12 6 16 7"/><ellipse class="seg" cx="-8" cy="0" rx="6.4" ry="4.6"/><circle class="seg" cx="-1.4" cy="0" r="1.5"/><ellipse class="seg" cx="2.4" cy="0" rx="3.4" ry="2.3"/><ellipse class="seg" cx="7.8" cy="0" rx="3" ry="2.7"/></g></g><g class="ant ant-mid dead" data-ant="mid" transform="translate(309 410) rotate(90)"><circle class="ping" r="9"/><circle class="burst" r="8"/><g class="ant-body" transform="scale(1.5)"><g transform="translate(2 0)"><g class="legs legs-a"><path d="M2 -1 L6 -6 L10 -9"/><path d="M0 1 L0 7 L-2 11"/><path d="M-2 -1 L-6 -6 L-11 -8"/></g></g><g transform="translate(2 0)"><g class="legs legs-b"><path d="M2 1 L6 6 L10 9"/><path d="M0 -1 L0 -7 L-2 -11"/><path d="M-2 1 L-6 6 L-11 8"/></g></g><path class="antennae" d="M9.5 -1.6 Q12 -6 16 -7 M9.5 1.6 Q12 6 16 7"/><ellipse class="seg" cx="-8" cy="0" rx="6.4" ry="4.6"/><circle class="seg" cx="-1.4" cy="0" r="1.5"/><ellipse class="seg" cx="2.4" cy="0" rx="3.4" ry="2.3"/><ellipse class="seg" cx="7.8" cy="0" rx="3" ry="2.7"/></g></g><g class="ant ant-top dead" data-ant="top" transform="translate(198 480) rotate(106)"><circle class="ping" r="9"/><circle class="burst" r="8"/><g class="ant-body" transform="scale(1.5)"><g transform="translate(2 0)"><g class="legs legs-a"><path d="M2 -1 L6 -6 L10 -9"/><path d="M0 1 L0 7 L-2 11"/><path d="M-2 -1 L-6 -6 L-11 -8"/></g></g><g transform="translate(2 0)"><g class="legs legs-b"><path d="M2 1 L6 6 L10 9"/><path d="M0 -1 L0 -7 L-2 -11"/><path d="M-2 1 L-6 6 L-11 8"/></g></g><path class="antennae" d="M9.5 -1.6 Q12 -6 16 -7 M9.5 1.6 Q12 6 16 7"/><ellipse class="seg" cx="-8" cy="0" rx="6.4" ry="4.6"/><circle class="seg" cx="-1.4" cy="0" r="1.5"/><ellipse class="seg" cx="2.4" cy="0" rx="3.4" ry="2.3"/><ellipse class="seg" cx="7.8" cy="0" rx="3" ry="2.7"/></g></g></g></svg>
+      </div>
+      <div class="controls">
+        <div class="variant" role="group" aria-label="Which docs the ants race on">
+          <button type="button" data-rk="before" aria-pressed="true">Docs as they are</button>
+          <button type="button" data-rk="after" aria-pressed="false"><i class="countdown" aria-hidden="true"></i>With Markdown twins + llms.txt</button>
+        </div>
+        <button type="button" class="iconbtn" id="replay"><svg width="15" height="15" aria-hidden="true"><use href="#replay"/></svg>Replay</button>
+        <span class="clock" id="clock">replayed at 3× real time</span>
+      </div>
+      <div class="result">
+        <div class="verdict" data-race="before" role="status"><b>0 of 3 solved</b><span>27 steps · est. $0.0704</span></div>
+        <div class="verdict" data-race="after" role="status"><b>3 of 3 solved</b><span>15 steps · est. $0.0251</span></div>
+        <p class="ticker" id="ticker">Every ant answered. None was right.</p>
+      </div>
+    </div>
+    <ul class="antchips" id="antchips">
+      <li data-ant="cheap"><svg width="22" height="22" class="a-cheap" aria-hidden="true"><use href="#ant"/></svg><span class="m" title="gpt-5-nano on OpenAI">gpt-5-nano</span><span class="st dead">5 steps · missing 2 of 4 facts</span></li>
+      <li data-ant="mid"><svg width="22" height="22" class="a-mid" aria-hidden="true"><use href="#ant"/></svg><span class="m" title="gemini-3.1-flash-lite on Google">gemini-3.1-flash-lite</span><span class="st dead">7 steps · missing 2 of 4 facts</span></li>
+      <li data-ant="top"><svg width="22" height="22" class="a-top" aria-hidden="true"><use href="#ant"/></svg><span class="m" title="claude-sonnet-5-5 on Anthropic">claude-sonnet-5-5</span><span class="st dead">15 steps · missing 1 of 4 facts</span></li>
+    </ul>
+    <figcaption>Drawn from <code>evidence/race-2026-12-05*.json</code> on the recorded clocks; only the chamber positions are ours. <a href="https://antfarm-ax.netlify.app">The app draws all 25 pages</a>.</figcaption>
+  </figure>
+</div>
+
+<section class="receipts" aria-label="Receipts">
+  <div class="rc"><p class="big"><span class="no" data-count="0">0</span><span class="ar">→</span><span class="ok" data-count="3">3</span><small> of 3</small></p><p class="what">AI agents solved the task, docs as they are → fixed copy</p><p class="src">evidence/race-2026-12-05*.json</p></div>
+  <div class="rc"><p class="big"><span data-count="27">27</span><span class="ar">→</span><span data-count="15" data-from="27">15</span></p><p class="what">model calls through AI Gateway, same task, same three models</p><p class="src">totals.steps · evidence/</p></div>
+  <div class="rc"><p class="big"><span>$0.0704</span><span class="ar">→</span><span>$0.0251</span></p><p class="what">estimated cost of the whole race (Gateway tokens × list price)</p><p class="src">totals.est_usd · data/prices.json</p></div>
+  <div class="rc"><p class="big"><span data-count="40">40</span><small> passing</small></p><p class="what">tests, with mocked providers and real Postgres paths</p><p class="src">npm test · test/</p></div>
+</section>
+
+<section class="wrap sec" id="dig" aria-labelledby="dig-t">
+  <h2 id="dig-t">27 calls through the Gateway. <span class="no">Not one right answer.</span></h2>
+  <p class="lede">Every tool call, re-set from the race file in the repo. <b>open</b> and <b>follow</b> read a page the way an agent does: without JavaScript.</p>
+  <div class="pair">
+    
+    <figure class="shot vid"><div class="bar"><i></i><i></i><i></i><span>antfarm-ax.netlify.app</span></div><video class="broll" id="broll" src="assets/img/broll.mp4" poster="assets/img/broll-poster.webp" width="960" height="540" muted loop playsinline preload="none" controls aria-label="Ant Farm, the live app: the recorded race replays on the docs graph (0 of 3 solved), then the re-race on the fixed copy (3 of 3)."></video><figcaption>The live app replaying the same two recorded races at 4× real time (screen capture, 12 s loop).</figcaption></figure>
+    
+    <div class="term" id="term">
+      <div class="term-head"><span><b>race 2026-12-05-4add7094</b> · re-set from evidence/race-2026-12-05.json</span><span>UTC</span></div>
+      <pre tabindex="0" aria-label="Every step of the recorded race">
+<span class="ln" data-at="1100" style="--i:0"><span class="c-t">15:33:02.8</span> <span class="c-a a-mid">mid  </span> <span class="c-n"> 1</span> <span class="c-tool">open  </span> <span class="c-x">/acme/</span> <span class="c-r r-ok">ok</span></span>
+<span class="ln" data-at="1295" style="--i:1"><span class="c-t">15:33:03.0</span> <span class="c-a a-cheap">cheap</span> <span class="c-n"> 1</span> <span class="c-tool">search</span> <span class="c-x">"Acme Cloud connect custom domain www.example.…"</span> <span class="c-r r-ok">ok</span></span>
+<span class="ln" data-at="1502" style="--i:2"><span class="c-t">15:33:03.2</span> <span class="c-a a-top">top  </span> <span class="c-n"> 1</span> <span class="c-tool">open  </span> <span class="c-x">/llms.txt</span> <span class="c-r r-dead">404, does not exist</span></span>
+<span class="ln" data-at="1599" style="--i:3"><span class="c-t">15:33:03.3</span> <span class="c-a a-mid">mid  </span> <span class="c-n"> 2</span> <span class="c-tool">follow</span> <span class="c-x">/acme/networking/</span> <span class="c-r r-ok">ok</span></span>
+<span class="ln" data-at="2183" style="--i:4"><span class="c-t">15:33:03.8</span> <span class="c-a a-mid">mid  </span> <span class="c-n"> 3</span> <span class="c-tool">follow</span> <span class="c-x">/acme/networking/custom-domains</span> <span class="c-r r-dead">0 words without JavaScript</span></span>
+<span class="ln" data-at="2477" style="--i:5"><span class="c-t">15:33:04.1</span> <span class="c-a a-cheap">cheap</span> <span class="c-n"> 2</span> <span class="c-tool">search</span> <span class="c-x">"Acme Cloud connect custom domain www.example.…"</span> <span class="c-r r-ok">ok</span></span>
+<span class="ln" data-at="2531" style="--i:6"><span class="c-t">15:33:04.2</span> <span class="c-a a-top">top  </span> <span class="c-n"> 2</span> <span class="c-tool">search</span> <span class="c-x">"custom domain HTTPS CLI DNS CNAME"</span> <span class="c-r r-ok">ok</span></span>
+<span class="ln" data-at="2744" style="--i:7"><span class="c-t">15:33:04.4</span> <span class="c-a a-mid">mid  </span> <span class="c-n"> 4</span> <span class="c-tool">open  </span> <span class="c-x">/llms.txt</span> <span class="c-r r-dead">404, does not exist</span></span>
+<span class="ln" data-at="3478" style="--i:8"><span class="c-t">15:33:05.1</span> <span class="c-a a-mid">mid  </span> <span class="c-n"> 5</span> <span class="c-tool">search</span> <span class="c-x">"connect custom domain www.example.com force H…"</span> <span class="c-r r-ok">ok</span></span>
+<span class="ln" data-at="3597" style="--i:9"><span class="c-t">15:33:05.3</span> <span class="c-a a-cheap">cheap</span> <span class="c-n"> 3</span> <span class="c-tool">search</span> <span class="c-x">"Acme Cloud connect custom domain www.example.…"</span> <span class="c-r r-ok">ok</span></span>
+<span class="ln" data-at="3792" style="--i:10"><span class="c-t">15:33:05.5</span> <span class="c-a a-top">top  </span> <span class="c-n"> 3</span> <span class="c-tool">open  </span> <span class="c-x">/acme/guides/custom-domains-v1</span> <span class="c-r r-ok">ok</span></span>
+<span class="ln" data-at="4080" style="--i:11"><span class="c-t">15:33:05.7</span> <span class="c-a a-mid">mid  </span> <span class="c-n"> 6</span> <span class="c-tool">open  </span> <span class="c-x">/acme/guides/custom-domains-v1</span> <span class="c-r r-ok">ok</span></span>
+<span class="ln" data-at="4962" style="--i:12"><span class="c-t">15:33:06.6</span> <span class="c-a a-cheap">cheap</span> <span class="c-n"> 4</span> <span class="c-tool">open  </span> <span class="c-x">/acme/guides/custom-domains-v1</span> <span class="c-r r-ok">ok</span></span>
+<span class="ln" data-at="5091" style="--i:13"><span class="c-t">15:33:06.8</span> <span class="c-a a-mid">mid  </span> <span class="c-n"> 7</span> <span class="c-tool">answer</span> <span class="c-x">citing /acme/guides/custom-domains-v1</span> <span class="c-r r-wrong">missing 2 of 4 facts</span></span>
+<span class="ln" data-at="5652" style="--i:14"><span class="c-t">15:33:07.3</span> <span class="c-a a-top">top  </span> <span class="c-n"> 4</span> <span class="c-tool">search</span> <span class="c-x">"custom domains guide CLI 2.x"</span> <span class="c-r r-ok">ok</span></span>
+<span class="ln" data-at="6264" style="--i:15"><span class="c-t">15:33:07.9</span> <span class="c-a a-cheap">cheap</span> <span class="c-n"> 5</span> <span class="c-tool">answer</span> <span class="c-x">citing /acme/guides/custom-domains-v1</span> <span class="c-r r-wrong">missing 2 of 4 facts</span></span>
+<span class="ln" data-at="6847" style="--i:16"><span class="c-t">15:33:08.5</span> <span class="c-a a-top">top  </span> <span class="c-n"> 5</span> <span class="c-tool">open  </span> <span class="c-x">/acme/migrate-v2</span> <span class="c-r r-ok">ok</span></span>
+<span class="ln" data-at="7769" style="--i:17"><span class="c-t">15:33:09.4</span> <span class="c-a a-top">top  </span> <span class="c-n"> 6</span> <span class="c-tool">open  </span> <span class="c-x">/acme/networking/dns-records</span> <span class="c-r r-dead">404: dead link</span></span>
+<span class="ln" data-at="8872" style="--i:18"><span class="c-t">15:33:10.5</span> <span class="c-a a-top">top  </span> <span class="c-n"> 7</span> <span class="c-tool">search</span> <span class="c-x">"domains add CLI 2 custom domain force HTTPS"</span> <span class="c-r r-ok">ok</span></span>
+<span class="ln" data-at="10164" style="--i:19"><span class="c-t">15:33:11.8</span> <span class="c-a a-top">top  </span> <span class="c-n"> 8</span> <span class="c-tool">open  </span> <span class="c-x">/acme/cli</span> <span class="c-r r-ok">ok</span></span>
+<span class="ln" data-at="11067" style="--i:20"><span class="c-t">15:33:12.7</span> <span class="c-a a-top">top  </span> <span class="c-n"> 9</span> <span class="c-tool">open  </span> <span class="c-x">/acme/networking/</span> <span class="c-r r-ok">ok</span></span>
+<span class="ln" data-at="12207" style="--i:21"><span class="c-t">15:33:13.9</span> <span class="c-a a-top">top  </span> <span class="c-n">10</span> <span class="c-tool">open  </span> <span class="c-x">/acme/networking/custom-domains</span> <span class="c-r r-dead">0 words without JavaScript</span></span>
+<span class="ln" data-at="13749" style="--i:22"><span class="c-t">15:33:15.4</span> <span class="c-a a-top">top  </span> <span class="c-n">11</span> <span class="c-tool">search</span> <span class="c-x">"acme domains connect --force-https CNAME"</span> <span class="c-r r-ok">ok</span></span>
+<span class="ln" data-at="14860" style="--i:23"><span class="c-t">15:33:16.5</span> <span class="c-a a-top">top  </span> <span class="c-n">12</span> <span class="c-tool">open  </span> <span class="c-x">/acme/networking/tls</span> <span class="c-r r-ok">ok</span></span>
+<span class="ln" data-at="17260" style="--i:24"><span class="c-t">15:33:18.9</span> <span class="c-a a-top">top  </span> <span class="c-n">13</span> <span class="c-tool">search</span> <span class="c-x">"custom domains DNS CNAME target www"</span> <span class="c-r r-ok">ok</span></span>
+<span class="ln" data-at="18174" style="--i:25"><span class="c-t">15:33:19.8</span> <span class="c-a a-top">top  </span> <span class="c-n">14</span> <span class="c-tool">open  </span> <span class="c-x">/acme/networking/dns-basics</span> <span class="c-r r-ok">ok</span></span>
+<span class="ln" data-at="22530" style="--i:26"><span class="c-t">15:33:24.2</span> <span class="c-a a-top">top  </span> <span class="c-n">15</span> <span class="c-tool">answer</span> <span class="c-x">citing /acme/networking/tls</span> <span class="c-r r-wrong">missing 1 of 4 facts</span></span></pre>
+      <div class="term-foot"><b>27 steps</b> · <b>32,216</b> in / <b>3,123</b> out tokens · est. <b>$0.0704</b> · <span class="no">0 of 3 solved</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap sec" id="dead-ends" aria-labelledby="de-t">
+  <p class="kicker">Where they died, ranked by deaths</p>
+  <h2 id="de-t">Four dead ends a person browsing would rarely notice.</h2>
+  <p class="lede">In the order the app's report ranks them for this task, each with its fix.</p>
+  <div class="dead">
+    <article class="de big">
+      <div class="copy">
+        <span class="tagx">0 words without JavaScript</span>
+        <span class="path">/acme/networking/custom-domains</span>
+        <p>The current answer renders only in the browser. Opened the way an agent opens it, the page is empty.</p>
+        <span class="who">met by gemini-3.1-flash-lite (step 3) and claude-sonnet-5-5 (step 10)</span>
+        <span class="fixl"><span>Fix</span>Server-render it, or publish a Markdown twin.</span>
+      </div>
+      <figure><img src="assets/img/crop-deadends.webp" width="1083" height="380" alt="Crop of the live app: red tags for 404 dead link, 0 words without JavaScript and outdated page: old values copied, beside two dead ants." loading="lazy"><figcaption>The same dead ends in the app, on the full graph (crop of a screenshot).</figcaption></figure>
+      <span class="rank" aria-hidden="true">1</span>
+    </article>
+    <article class="de mid3">
+      <span class="tagx">outdated page: old values copied</span>
+      <span class="path">/acme/guides/custom-domains-v1</span>
+      <p>A CLI 1.x guide no page links to. Search still finds it; all three answers carry its old values, <code>--https-redirect</code> and <code>lb.acme-cloud.example</code>.</p>
+      <span class="fixl"><span>Fix</span>Mark it outdated, or redirect it.</span>
+      <span class="rank" aria-hidden="true">2</span>
+    </article>
+    <article class="de mid3">
+      <span class="tagx">/llms.txt: 404, does not exist</span>
+      <span class="path">/llms.txt</span>
+      <p>Two ants asked for the index for agents and got a 404: claude-sonnet-5-5 at step 1, gemini-3.1-flash-lite at step 4.</p>
+      <span class="fixl"><span>Fix</span>Publish /llms.txt.</span>
+      <span class="rank" aria-hidden="true">3</span>
+    </article>
+    <article class="de mid3">
+      <span class="tagx">404: dead link</span>
+      <span class="path">/acme/networking/dns-records</span>
+      <p>The migration guide links to a page that was renamed. claude-sonnet-5-5 spent step 6 on it.</p>
+      <span class="fixl"><span>Fix</span>Fix or remove the links to it.</span>
+      <span class="rank" aria-hidden="true">4</span>
+    </article>
+  </div>
+</section>
+
+<section class="wrap sec" id="fix" aria-labelledby="fix-t">
+  <p class="kicker">Simulate fix · a re-race, not a claim</p>
+  <h2 id="fix-t">Same task, same three models, fixed docs: <span class="ok">3 of 3.</span></h2>
+  <p class="lede">A copy of the site with a Markdown twin of every page and a generated <code>/llms.txt</code>, raced by the same trio. Both sides are recordings.</p>
+  <div class="fix">
+    <div class="bars arm" id="bars">
+      <p class="legend"><span><i style="background:var(--red)"></i>Docs as they are</span><span><i style="background:var(--green)"></i>With Markdown twins + llms.txt</span></p>
+      <div class="br"><span class="k">Solved</span><div class="row"><i class="stub"></i><span class="v no">0 of 3</span></div><div class="row"><i class="bar b-ok" style="width:100%"></i><span class="v ok">3 of 3</span></div></div>
+      <div class="br"><span class="k">Steps</span><div class="row"><i class="bar b-no" style="width:100%"></i><span class="v no">27</span></div><div class="row"><i class="bar b-ok" style="width:55.6%"></i><span class="v ok">15</span></div></div>
+      <div class="br"><span class="k">Tokens in</span><div class="row"><i class="bar b-no" style="width:100%"></i><span class="v no">32,216</span></div><div class="row"><i class="bar b-ok" style="width:45.1%"></i><span class="v ok">14,514</span></div></div>
+      <div class="br"><span class="k">Tokens out</span><div class="row"><i class="bar b-no" style="width:100%"></i><span class="v no">3,123</span></div><div class="row"><i class="bar b-ok" style="width:60.5%"></i><span class="v ok">1,888</span></div></div>
+      <div class="br"><span class="k">Est. cost</span><div class="row"><i class="bar b-no" style="width:100%"></i><span class="v no">$0.0704</span></div><div class="row"><i class="bar b-ok" style="width:35.7%"></i><span class="v ok">$0.0251</span></div></div>
+      <p class="cheap">Cheapest ant that solved it: <code>gpt-5-nano</code>, <b>4 steps</b>, est. <b>$0.00049</b>. One solve on one task is a lead, not a verdict.</p>
+    </div>
+    <div>
+      <div class="file">
+        <div class="file-head"><b>/llms.txt</b><span>generated for the fixed copy · excerpt, page host shortened to …</span></div>
+        <pre># acme documentation
+
+&gt; Index for AI agents. Every page has a Markdown twin with the full text, including pages that otherwise need JavaScript.
+
+## Pages
+- [Custom domains](…/acme/networking/custom-domains.md): Custom domains Connect a domain you own to an Acme Cloud app in two steps.</pre>
+        <p>All three ants cited <code>custom-domains.md</code>, the twin of the page that was empty without JavaScript.</p>
+      </div>
+      <a class="relink" href="#race" id="watch-fix"><svg width="15" height="15" aria-hidden="true"><use href="#replay"/></svg>Watch the re-race in the ant farm</a>
+    </div>
+  </div>
+</section>
+
+<section class="wrap sec" id="built" aria-labelledby="built-t">
+  <p class="kicker">What holds the farm up</p>
+  <h2 id="built-t">AI Gateway is the race. Netlify Database is the ground it runs on.</h2>
+  <p class="lede">Three ants on three providers compare only because one Gateway meters them the same way. A single-model app cannot run this race.</p>
+  <div class="bento">
+    <article class="card c-gw">
+      <span class="chip"><i></i>Netlify AI Gateway</span>
+      <h3>Three providers, one interface, no keys in our code</h3>
+      <div class="gw" aria-label="Three ants, one Gateway, three providers">
+        <ul><li class="a-cheap"><svg width="18" height="18" aria-hidden="true"><use href="#ant"/></svg>cheap</li><li class="a-mid"><svg width="18" height="18" aria-hidden="true"><use href="#ant"/></svg>mid</li><li class="a-top"><svg width="18" height="18" aria-hidden="true"><use href="#ant"/></svg>top</li></ul>
+        <div class="gate">AI Gateway<small>tool calls + token usage</small></div>
+        <ul class="prov"><li>gpt-5-nano · OpenAI</li><li>gemini-3.1-flash-lite · Google</li><li>claude-sonnet-5-5 · Anthropic</li></ul>
+      </div>
+      <p><code>src/providers.mjs</code> builds the official OpenAI, Anthropic and Google SDK clients with <b>no key or base-URL arguments</b>; Netlify injects both. Gateway tokens per step become the cost column; a runaway ant is reported <b>capped</b>, never as a model failure.</p>
+    </article>
+    <article class="card c-db">
+      <span class="chip"><i></i>Netlify Database</span>
+      <h3>The ants' search engine, and their memory</h3>
+      <p><code>search(q)</code> is <b>Postgres full-text search</b> over the crawled pages. Every step and its tokens are stored, so every race replays.</p>
+      <ul class="tables" aria-label="Tables"><li class="k">pages</li><li class="k">edges</li><li>races</li><li>ants</li><li>steps</li><li>sites</li><li>tasks</li><li>fixes</li><li>budget</li><li>live_log</li></ul>
+    </article>
+    <article class="card c-sv">
+      <span class="chip"><i></i>Netlify Server</span>
+      <h3>Live races, shipped closed on purpose</h3>
+      <p>Live steps stream over a <b>WebSocket</b> from Netlify Server, with database polling as the fallback. Credits are shared, so live racing sits behind:</p>
+      <ul class="gates"><li>a database kill switch, no deploy needed</li><li>per-connection and global daily caps</li><li>a visible demo-budget meter</li></ul>
+    </article>
+    <article class="card c-gr">
+      <span class="chip"><i></i>Grading</span>
+      <h3>"The model says it is right" never counts</h3>
+      <p>An ant solves it only if its final answer contains all four gold facts (string match):</p>
+      <div class="grade"><span>acme domains add</span><span>--force-https</span><span>CNAME</span><span>ingress.acme-cloud.example</span></div>
+      <p>Outdated values are named in the grade, so a wrong answer says why it is wrong.</p>
+    </article>
+    
+    <figure class="arch"><a href="assets/img/architecture.png" aria-label="Open the full architecture figure"><img src="assets/img/arch-page.webp" width="1320" height="1260" alt="Ant Farm architecture: the browser replays recorded races through Netlify Server read routes; the live race gate ships closed; the race runner sends three ants through Netlify AI Gateway to OpenAI, Google and Anthropic; Netlify Database holds gate state, the race log and the docs graph." loading="lazy"></a><figcaption>From the repository: <code>docs/architecture.png</code>. <a href="assets/img/architecture.png">Full size</a></figcaption></figure>
+    
+  </div>
+</section>
+
+<section class="honest" aria-labelledby="hon-t">
+  <div class="wrap">
+    <p class="kicker">Honest by design</p>
+    <h2 id="hon-t">The README lists 9 limits. Three you should read first.</h2>
+    <ol>
+      <li><span class="lim">Limit 1</span><div><blockquote><b>Cost is estimated</b> (Gateway token usage × published list price), never billed.</blockquote><cite>README · Honest limits</cite></div></li>
+      <li><span class="lim">Limit 3</span><div><blockquote><b>Two recorded races on one fixture.</b> … one solve per model does not prove a model is "good enough".</blockquote><cite>README · Honest limits</cite></div></li>
+      <li><span class="lim">Limit 6</span><div><blockquote><b>The <code>/llms.txt</code> hint is in the ants' system prompt for every race</b>, before and after, so the comparison is fair but the absolute solve rate is not a benchmark of unprompted agents.</blockquote><cite>README · Honest limits</cite></div></li>
+    </ol>
+  </div>
+</section>
+
+<section class="wrap sec" id="faq" aria-labelledby="faq-t">
+  <div class="faq">
+    <div><h2 id="faq-t">Questions a judge would ask.</h2></div>
+    <div>
+      <details><summary>Is Acme Cloud a real company?</summary><p>No. It is our <b>25-page test site</b> with 4 planted traps: a JavaScript-only page, an old guide nothing links to, two help pages that point at each other, and a link to a renamed page. Committed before the race; untouched since.</p></details>
+      <details><summary>Can I race my own docs from the page?</summary><p>Not today. Live racing ships <b>closed</b> behind a kill switch and daily caps, because AI Gateway credits are shared and finite. The judged path is the two recorded races, replayed from Netlify Database.</p></details>
+      <details><summary>Are the dollar figures real money?</summary><p>No, estimates: the tokens AI Gateway reports per step × list prices in <code>data/prices.json</code>. That is why every dollar figure here says est.</p></details>
+      <details><summary>Did the ants know to look for llms.txt?</summary><p>Yes, in both races: the hint is in the system prompt before and after. Fair for the comparison; not a benchmark of agents that were never told.</p></details>
+      <details><summary>How much of a page does an ant read?</summary><p>The first 350 words and first 25 links of a page it opens; search shows a snippet of up to 25 words. A run stops at 15 steps.</p></details>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <div>
+      <p class="big">Find the dead ends before an agent does. <em>Then race it again.</em></p>
+      <div class="ctas">
+        <a class="btn primary" href="https://antfarm-ax.netlify.app">Open the live app<svg width="16" height="16" aria-hidden="true"><use href="#go"/></svg></a>
+        <a class="btn" href="https://github.com/edycutjong/antfarm"><svg width="16" height="16" aria-hidden="true"><use href="#code"/></svg>Source on GitHub</a>
+        <a class="btn" href="deck.html"><svg width="16" height="16" aria-hidden="true"><use href="#slides"/></svg>Pitch deck</a>
+      </div>
+    </div>
+    <p class="meta">Ant Farm · built for Netlify Unwrapped 2026, Week 2: Work tools<br>Netlify AI Gateway · Netlify Database · Netlify Server<br><a href="https://github.com/edycutjong/antfarm/blob/main/LICENSE">MIT licence</a> · fonts: Bricolage Grotesque, Martian Mono (OFL)<br>by <a href="https://github.com/edycutjong">edycutjong</a></p>
+  </div>
+</footer>
+
+<script src="assets/formicarium.js"></script>
+<script>
+(function () {
+  'use strict';
+  var RACES = {"before":{"id":"2026-12-05-4add7094","recorded":"5 Dec 2026, 15:33 UTC","dur":22530,"steps":[{"a":"mid","n":1,"tool":"open","node":"home","kind":"ok","dead":false,"res":"ok","target":"/acme/","s":55,"e":1100,"inT":452,"outT":51,"ms":1045,"clock":"15:33:02.8","from":"gate","seg":"gate~home","at":"home"},{"a":"cheap","n":1,"tool":"search","node":null,"kind":"ok","dead":false,"res":"ok","target":"\"Acme Cloud connect custom domain www.example.…\"","s":87,"e":1295,"inT":519,"outT":97,"ms":1208,"clock":"15:33:03.0","from":"gate","seg":null,"at":"gate"},{"a":"top","n":1,"tool":"open","node":"llms","kind":"not_found","dead":true,"res":"404, does not exist","target":"/llms.txt","s":46,"e":1502,"inT":1091,"outT":130,"ms":1456,"clock":"15:33:03.2","from":"gate","seg":"gate~llms","at":"llms"},{"a":"mid","n":2,"tool":"follow","node":"networking","kind":"ok","dead":false,"res":"ok","target":"/acme/networking/","s":1105,"e":1599,"inT":717,"outT":19,"ms":494,"clock":"15:33:03.3","from":"home","seg":"home~networking","at":"networking"},{"a":"mid","n":3,"tool":"follow","node":"cd","kind":"empty_js","dead":true,"res":"0 words without JavaScript","target":"/acme/networking/custom-domains","s":1605,"e":2183,"inT":758,"outT":22,"ms":578,"clock":"15:33:03.8","from":"networking","seg":"cd~networking","at":"cd"},{"a":"cheap","n":2,"tool":"search","node":null,"kind":"ok","dead":false,"res":"ok","target":"\"Acme Cloud connect custom domain www.example.…\"","s":1302,"e":2477,"inT":709,"outT":198,"ms":1175,"clock":"15:33:04.1","from":"gate","seg":null,"at":"gate"},{"a":"top","n":2,"tool":"search","node":null,"kind":"ok","dead":false,"res":"ok","target":"\"custom domain HTTPS CLI DNS CNAME\"","s":1506,"e":2531,"inT":1101,"outT":63,"ms":1025,"clock":"15:33:04.2","from":"llms","seg":null,"at":"llms"},{"a":"mid","n":4,"tool":"open","node":"llms","kind":"not_found","dead":true,"res":"404, does not exist","target":"/llms.txt","s":2187,"e":2744,"inT":543,"outT":52,"ms":557,"clock":"15:33:04.4","from":"cd","seg":"cd~llms","at":"llms"},{"a":"mid","n":5,"tool":"search","node":null,"kind":"ok","dead":false,"res":"ok","target":"\"connect custom domain www.example.com force H…\"","s":2749,"e":3478,"inT":526,"outT":23,"ms":729,"clock":"15:33:05.1","from":"llms","seg":null,"at":"llms"},{"a":"cheap","n":3,"tool":"search","node":null,"kind":"ok","dead":false,"res":"ok","target":"\"Acme Cloud connect custom domain www.example.…\"","s":2483,"e":3597,"inT":771,"outT":101,"ms":1114,"clock":"15:33:05.3","from":"gate","seg":null,"at":"gate"},{"a":"top","n":3,"tool":"open","node":"v1","kind":"ok","dead":false,"res":"ok","target":"/acme/guides/custom-domains-v1","s":2535,"e":3792,"inT":1404,"outT":143,"ms":1257,"clock":"15:33:05.5","from":"llms","seg":"llms~v1","at":"v1"},{"a":"mid","n":6,"tool":"open","node":"v1","kind":"ok","dead":false,"res":"ok","target":"/acme/guides/custom-domains-v1","s":3481,"e":4080,"inT":708,"outT":25,"ms":599,"clock":"15:33:05.7","from":"llms","seg":"llms~v1","at":"v1"},{"a":"cheap","n":4,"tool":"open","node":"v1","kind":"ok","dead":false,"res":"ok","target":"/acme/guides/custom-domains-v1","s":3600,"e":4962,"inT":797,"outT":182,"ms":1362,"clock":"15:33:06.6","from":"gate","seg":"gate~v1","at":"v1"},{"a":"mid","n":7,"tool":"answer","node":null,"kind":"answer","dead":false,"res":"","target":"citing /acme/guides/custom-domains-v1","s":4082,"e":5091,"inT":793,"outT":157,"ms":1009,"clock":"15:33:06.8","from":"v1","seg":null,"at":"v1"},{"a":"top","n":4,"tool":"search","node":null,"kind":"ok","dead":false,"res":"ok","target":"\"custom domains guide CLI 2.x\"","s":3796,"e":5652,"inT":1497,"outT":203,"ms":1856,"clock":"15:33:07.3","from":"v1","seg":null,"at":"v1"},{"a":"cheap","n":5,"tool":"answer","node":null,"kind":"answer","dead":false,"res":"","target":"citing /acme/guides/custom-domains-v1","s":4964,"e":6264,"inT":858,"outT":185,"ms":1300,"clock":"15:33:07.9","from":"v1","seg":null,"at":"v1"},{"a":"top","n":5,"tool":"open","node":"migrate","kind":"ok","dead":false,"res":"ok","target":"/acme/migrate-v2","s":5695,"e":6847,"inT":1557,"outT":101,"ms":1152,"clock":"15:33:08.5","from":"v1","seg":"migrate~v1","at":"migrate"},{"a":"top","n":6,"tool":"open","node":"dnsrec","kind":"dead_link","dead":true,"res":"404: dead link","target":"/acme/networking/dns-records","s":6850,"e":7769,"inT":1631,"outT":55,"ms":919,"clock":"15:33:09.4","from":"migrate","seg":"dnsrec~migrate","at":"dnsrec"},{"a":"top","n":7,"tool":"search","node":null,"kind":"ok","dead":false,"res":"ok","target":"\"domains add CLI 2 custom domain force HTTPS\"","s":7782,"e":8872,"inT":1346,"outT":63,"ms":1090,"clock":"15:33:10.5","from":"dnsrec","seg":null,"at":"dnsrec"},{"a":"top","n":8,"tool":"open","node":"cli","kind":"ok","dead":false,"res":"ok","target":"/acme/cli","s":8877,"e":10164,"inT":1670,"outT":100,"ms":1287,"clock":"15:33:11.8","from":"dnsrec","seg":"cli~dnsrec","at":"cli"},{"a":"top","n":9,"tool":"open","node":"networking","kind":"ok","dead":false,"res":"ok","target":"/acme/networking/","s":10168,"e":11067,"inT":1730,"outT":51,"ms":899,"clock":"15:33:12.7","from":"cli","seg":"cli~networking","at":"networking"},{"a":"top","n":10,"tool":"open","node":"cd","kind":"empty_js","dead":true,"res":"0 words without JavaScript","target":"/acme/networking/custom-domains","s":11071,"e":12207,"inT":1877,"outT":56,"ms":1136,"clock":"15:33:13.9","from":"networking","seg":"cd~networking","at":"cd"},{"a":"top","n":11,"tool":"search","node":null,"kind":"ok","dead":false,"res":"ok","target":"\"acme domains connect --force-https CNAME\"","s":12213,"e":13749,"inT":1521,"outT":105,"ms":1536,"clock":"15:33:15.4","from":"cd","seg":null,"at":"cd"},{"a":"top","n":12,"tool":"open","node":"tls","kind":"ok","dead":false,"res":"ok","target":"/acme/networking/tls","s":13754,"e":14860,"inT":1774,"outT":101,"ms":1106,"clock":"15:33:16.5","from":"cd","seg":"cd~tls","at":"tls"},{"a":"top","n":13,"tool":"search","node":null,"kind":"ok","dead":false,"res":"ok","target":"\"custom domains DNS CNAME target www\"","s":14865,"e":17260,"inT":1885,"outT":268,"ms":2395,"clock":"15:33:18.9","from":"tls","seg":null,"at":"tls"},{"a":"top","n":14,"tool":"open","node":"dnsb","kind":"ok","dead":false,"res":"ok","target":"/acme/networking/dns-basics","s":17264,"e":18174,"inT":1928,"outT":56,"ms":910,"clock":"15:33:19.8","from":"tls","seg":"dnsb~tls","at":"dnsb"},{"a":"top","n":15,"tool":"answer","node":null,"kind":"answer","dead":false,"res":"","target":"citing /acme/networking/tls","s":18176,"e":22530,"inT":2053,"outT":516,"ms":4354,"clock":"15:33:24.2","from":"dnsb","seg":null,"at":"dnsb"}],"ants":[{"ant":"cheap","model":"gpt-5-nano","provider":"openai","outcome":"wrong","steps":5,"inT":3654,"outT":763,"est":"0.00048790","grade":"missing 2 of 4 facts"},{"ant":"mid","model":"gemini-3.1-flash-lite","provider":"gemini","outcome":"wrong","steps":7,"inT":4497,"outT":349,"est":"0.00164775","grade":"missing 2 of 4 facts"},{"ant":"top","model":"claude-sonnet-5-5","provider":"anthropic","outcome":"wrong","steps":15,"inT":24065,"outT":2011,"est":"0.06824000","grade":"missing 1 of 4 facts"}],"firstWrong":5091,"firstSolve":0,"totals":{"steps":27,"in_tokens":32216,"out_tokens":3123,"est_usd":0.070376,"est_credits":12.6676},"solved":0},"after":{"id":"2026-12-05-ab327012","recorded":"5 Dec 2026, 16:12 UTC","dur":7515,"steps":[{"a":"mid","n":1,"tool":"open","node":"home","kind":"ok","dead":false,"res":"ok","target":"/acme/","s":98,"e":1130,"inT":452,"outT":51,"ms":1032,"clock":"16:12:56.8","from":"gate","seg":"gate~home","at":"home"},{"a":"cheap","n":1,"tool":"search","node":null,"kind":"ok","dead":false,"res":"ok","target":"\"connect custom domain www.example.com to an a…\"","s":20,"e":1284,"inT":519,"outT":38,"ms":1264,"clock":"16:12:57.0","from":"gate","seg":null,"at":"gate"},{"a":"top","n":1,"tool":"open","node":"llms","kind":"ok","dead":false,"res":"ok","target":"/llms.txt","s":109,"e":1666,"inT":1091,"outT":137,"ms":1557,"clock":"16:12:57.3","from":"gate","seg":"gate~llms","at":"llms"},{"a":"mid","n":2,"tool":"follow","node":"networking","kind":"ok","dead":false,"res":"ok","target":"/acme/networking/","s":1141,"e":1801,"inT":717,"outT":19,"ms":660,"clock":"16:12:57.5","from":"home","seg":"home~networking","at":"networking"},{"a":"cheap","n":2,"tool":"open","node":"cdmd","kind":"ok","dead":false,"res":"ok","target":"/acme/networking/custom-domains.md","s":1290,"e":2371,"inT":723,"outT":158,"ms":1081,"clock":"16:12:58.0","from":"gate","seg":"cdmd~gate","at":"cdmd"},{"a":"mid","n":3,"tool":"follow","node":"cd","kind":"empty_js","dead":true,"res":"0 words without JavaScript","target":"/acme/networking/custom-domains","s":1813,"e":2614,"inT":758,"outT":22,"ms":801,"clock":"16:12:58.3","from":"networking","seg":"cd~networking","at":"cd"},{"a":"top","n":2,"tool":"open","node":"netidx","kind":"ok","dead":false,"res":"ok","target":"/acme/networking/index.md","s":1672,"e":3103,"inT":2716,"outT":166,"ms":1431,"clock":"16:12:58.8","from":"llms","seg":"llms~netidx","at":"netidx"},{"a":"mid","n":4,"tool":"search","node":null,"kind":"ok","dead":false,"res":"ok","target":"\"connect custom domain www.example.com force H…\"","s":2628,"e":3286,"inT":543,"outT":23,"ms":658,"clock":"16:12:59.0","from":"cd","seg":null,"at":"cd"},{"a":"mid","n":5,"tool":"open","node":"cdmd","kind":"ok","dead":false,"res":"ok","target":"/acme/networking/custom-domains.md","s":3292,"e":3844,"inT":590,"outT":24,"ms":552,"clock":"16:12:59.5","from":"cd","seg":"cd~cdmd","at":"cdmd"},{"a":"cheap","n":3,"tool":"open","node":"cdmd","kind":"ok","dead":false,"res":"ok","target":"/acme/networking/custom-domains.md","s":2378,"e":4063,"inT":708,"outT":308,"ms":1685,"clock":"16:12:59.7","from":"cdmd","seg":null,"at":"cdmd"},{"a":"top","n":3,"tool":"search","node":null,"kind":"ok","dead":false,"res":"ok","target":"\"custom domain CLI command CNAME force HTTPS\"","s":3112,"e":4596,"inT":1357,"outT":100,"ms":1484,"clock":"16:13:00.3","from":"netidx","seg":null,"at":"netidx"},{"a":"mid","n":6,"tool":"answer","node":null,"kind":"answer","dead":false,"res":"","target":"citing /acme/networking/custom-domains.md","s":3848,"e":4708,"inT":709,"outT":133,"ms":860,"clock":"16:13:00.4","from":"cdmd","seg":null,"at":"cdmd"},{"a":"top","n":4,"tool":"open","node":"cdmd","kind":"ok","dead":false,"res":"ok","target":"/acme/networking/custom-domains.md","s":4602,"e":5626,"inT":1456,"outT":58,"ms":1024,"clock":"16:13:01.3","from":"netidx","seg":"cdmd~netidx","at":"cdmd"},{"a":"cheap","n":4,"tool":"answer","node":null,"kind":"answer","dead":false,"res":"","target":"citing /acme/networking/custom-domains.md","s":4066,"e":6007,"inT":735,"outT":395,"ms":1941,"clock":"16:13:01.7","from":"cdmd","seg":null,"at":"cdmd"},{"a":"top","n":5,"tool":"answer","node":null,"kind":"answer","dead":false,"res":"","target":"citing /acme/networking/custom-domains.md","s":5629,"e":7515,"inT":1440,"outT":256,"ms":1886,"clock":"16:13:03.2","from":"cdmd","seg":null,"at":"cdmd"}],"ants":[{"ant":"cheap","model":"gpt-5-nano","provider":"openai","outcome":"solved","steps":4,"inT":2685,"outT":899,"est":"0.00049385","grade":"all 4 facts present"},{"ant":"mid","model":"gemini-3.1-flash-lite","provider":"gemini","outcome":"solved","steps":6,"inT":3769,"outT":272,"est":"0.00135025","grade":"all 4 facts present"},{"ant":"top","model":"claude-sonnet-5-5","provider":"anthropic","outcome":"solved","steps":5,"inT":8060,"outT":717,"est":"0.02329000","grade":"all 4 facts present"}],"firstWrong":0,"firstSolve":4708,"totals":{"steps":15,"in_tokens":14514,"out_tokens":1888,"est_usd":0.025134,"est_credits":4.5241},"solved":3}};
+  var F = window.Formicarium; if (!F || !RACES) return;
+  var reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+  var farm = document.querySelector('.hero-farm .farm');
+  var players = [].map.call(document.querySelectorAll('.hero-farm .farm-svg'), function (svg) { return new F.Player(svg, RACES); });
+  var btns = [].slice.call(document.querySelectorAll('.variant button'));
+  var ticker = document.getElementById('ticker'), clockEl = document.getElementById('clock');
+  var chips = {}; [].forEach.call(document.querySelectorAll('#antchips li'), function (li) { chips[li.getAttribute('data-ant')] = li.querySelector('.st'); });
+  var auto = 0, autoUsed = false, MODEL = {};
+  ['before', 'after'].forEach(function (rk) { RACES[rk].ants.forEach(function (a) { MODEL[a.ant] = a.model; }); });
+  function esc(s) { return String(s).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
+  function fmt(t) { return (Math.max(0, t) / 1000).toFixed(1) + ' s'; }
+  function frame(rk, t, R) {
+    var done = t >= R.dur;
+    farm.setAttribute('data-show', done ? rk : 'none');
+    btns.forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-rk') === rk)); });
+    clockEl.textContent = (done ? fmt(R.dur) : fmt(t)) + ' / ' + fmt(R.dur) + ' · 3× real time';
+    var cur = null; R.steps.forEach(function (s) { if (s.s <= t) cur = s; });
+    if (done) {
+      ticker.innerHTML = rk === 'before' ? 'Every ant answered. <span class="tk-dead">None was right.</span>' : 'Same task, fixed copy: <span class="tk-ok">all three right.</span>';
+    } else if (cur) {
+      var res = cur.tool === 'answer' ? 'answering…' : (t >= cur.e ? cur.res : '…');
+      var rc = cur.dead && t >= cur.e ? 'tk-dead' : '';
+      ticker.innerHTML = esc(cur.clock) + ' UTC · <span class="tk-a a-' + cur.a + '">' + esc(MODEL[cur.a]) + '</span> · step ' + cur.n + ' · ' + esc(cur.tool) + ' ' + esc(cur.target) + ' → <span class="' + rc + '">' + esc(res) + '</span>';
+    } else ticker.textContent = 'Three ants enter at the home page…';
+    R.ants.forEach(function (a) {
+      var mine = R.steps.filter(function (s) { return s.a === a.ant && s.s <= t; }), el = chips[a.ant];
+      var fin = mine.length === a.steps && t >= mine[mine.length - 1].e;
+      el.className = 'st' + (fin ? (a.outcome === 'solved' ? ' ok' : ' dead') : '');
+      el.textContent = fin ? a.steps + ' steps · ' + (a.outcome === 'solved' ? 'solved, 4 of 4 facts' : a.grade) : (mine.length ? 'step ' + mine.length + ' · ' + mine[mine.length - 1].tool : 'entering');
+    });
+  }
+  var clock = new F.Clock(players, RACES, { speed: 3, onFrame: frame, onEnd: function (rk) {
+    if (rk === 'before' && !autoUsed && !reduce.matches) {
+      autoUsed = true; var b = btns[1]; b.style.setProperty('--cd', '3.2s'); b.classList.add('armed');
+      auto = setTimeout(function () { b.classList.remove('armed'); clock.play('after'); }, 3200);
+    }
+  } });
+  function cancelAuto() { clearTimeout(auto); autoUsed = true; btns[1].classList.remove('armed'); }
+  function go(rk) { cancelAuto(); if (reduce.matches) clock.settle(rk); else clock.play(rk); }
+  btns.forEach(function (b) { b.addEventListener('click', function () { go(b.getAttribute('data-rk')); }); });
+  document.getElementById('replay').addEventListener('click', function () { go(clock.rk); });
+  document.getElementById('watch-fix').addEventListener('click', function () { setTimeout(function () { go('after'); }, reduce.matches ? 0 : 450); });
+  players.forEach(function (p) { p.fitTags(); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { players.forEach(function (p) { p.fitTags(); }); });
+  clock.settle('before');
+  if (!reduce.matches && 'IntersectionObserver' in window) {
+    var started = false, io = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { if (e.isIntersecting && !started) { started = true; io.disconnect(); setTimeout(function () { clock.play('before'); }, 350); } });
+    }, { threshold: 0.35 });
+    io.observe(document.querySelector('.hero-farm .glass'));
+  }
+  var vid = document.getElementById('broll');
+  if (vid && !reduce.matches && 'IntersectionObserver' in window) {
+    vid.removeAttribute('controls'); vid.preload = 'auto';
+    new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { var p = vid.play(); if (p && p.catch) p.catch(function () { vid.setAttribute('controls', ''); }); } else vid.pause(); }); }, { threshold: 0.25 }).observe(vid);
+  }
+  // count-ups + bars + log, from an already-visible default
+  if (!reduce.matches && 'IntersectionObserver' in window) {
+    var seen = new IntersectionObserver(function (es) {
+      es.forEach(function (e) {
+        if (!e.isIntersecting) return; seen.unobserve(e.target); var el = e.target;
+        if (el.id === 'bars') { el.classList.add('on'); return; }
+        if (el.id === 'term') {
+          var lines = el.querySelectorAll('.ln'); el.classList.add('arm');
+          [].forEach.call(lines, function (ln, i) { setTimeout(function () { ln.classList.add('on'); if (i === lines.length - 1) el.classList.remove('arm'); }, 60 + i * 38); });
+          return;
+        }
+        var to = +el.getAttribute('data-count'), from = el.hasAttribute('data-from') ? +el.getAttribute('data-from') : 0, t0 = performance.now();
+        (function step(now) { var f = Math.min(1, (now - t0) / 900), v = Math.round(from + (to - from) * (1 - Math.pow(1 - f, 3))); el.textContent = v; if (f < 1) requestAnimationFrame(step); })(t0);
+      });
+    }, { threshold: 0.5 });
+    [].forEach.call(document.querySelectorAll('[data-count]'), function (el) { seen.observe(el); });
+    seen.observe(document.getElementById('bars')); seen.observe(document.getElementById('term'));
+  } else { var b = document.getElementById('bars'); if (b) b.classList.remove('arm'); }
+  window.addEventListener('beforeprint', function () { clock.settle(clock.rk); [].forEach.call(document.querySelectorAll('.faq details'), function (d) { d.open = true; }); });
+})();
+</script>
+</body>
+</html>

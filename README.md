@@ -1,10 +1,12 @@
 <div align="center">
   <h1>Ant Farm 🐜</h1>
-  <p><em>AI agents increasingly read your docs. Watch three of them try a real task, and see exactly where they die.</em></p>
+  <p><em>AI agents increasingly read your docs. Watch three of them try a docs task, and see exactly where they die.</em></p>
 
   <br/>
 
   [![Live Demo](https://img.shields.io/badge/🚀_Live-Demo-06b6d4?style=for-the-badge)](https://antfarm-ax.netlify.app)
+  [![Judge Page](https://img.shields.io/badge/🧭_Judge-Page-10b981?style=for-the-badge)](https://edycutjong.github.io/antfarm/)
+  [![Pitch Deck](https://img.shields.io/badge/📊_Pitch-Deck-f59e0b?style=for-the-badge)](https://edycutjong.github.io/antfarm/deck.html)
   [![Built for Netlify Unwrapped](https://img.shields.io/badge/Netlify-Unwrapped_2026-8b5cf6?style=for-the-badge)](https://www.netlify.com/unwrapped/)
 
   <br/>
@@ -14,7 +16,9 @@
   ![Netlify Server](https://img.shields.io/badge/Netlify-Server-00C7B7?style=flat&logo=netlify&logoColor=white)
   ![Node](https://img.shields.io/badge/Node.js-24-339933?style=flat&logo=nodedotjs&logoColor=white)
   [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
-  [![CI](https://github.com/edycutjong/antfarm/actions/workflows/ci.yml/badge.svg)](https://github.com/edycutjong/antfarm/actions/workflows/ci.yml)
+  [![CI/CD](https://github.com/edycutjong/antfarm/actions/workflows/ci.yml/badge.svg)](https://github.com/edycutjong/antfarm/actions/workflows/ci.yml)
+  [![Release](https://img.shields.io/github/v/release/edycutjong/antfarm?sort=semver)](https://github.com/edycutjong/antfarm/releases/latest)
+  [![Pages](https://github.com/edycutjong/antfarm/actions/workflows/pages.yml/badge.svg)](https://github.com/edycutjong/antfarm/deployments)
 
 </div>
 
@@ -23,6 +27,8 @@
 > I run a pipeline that crawls sponsors' docs so that agents can build with them, and it keeps running into the same dead ends: pages that are empty without JavaScript, answers that sit three clicks too deep, links that loop. Ant Farm makes those dead ends visible.
 
 ## 📸 See it in Action
+
+<p align="center"><img src="docs/broll.gif" alt="Ant Farm replay: three AI agent ants (OpenAI, Google, Anthropic) die on stale docs, 0 of 3 solved; one click re-runs the race on docs with Markdown twins + llms.txt and all three solve it, 3 of 3 (recorded replay, 4× speed)." width="100%"></p>
 
 Open the [live site](https://antfarm-ax.netlify.app). The first paint is a **recorded race already replaying** on a fixture docs site ("Acme Cloud"): no form, no wait.
 
@@ -42,16 +48,9 @@ Ant Farm crawls a docs site into Postgres, races three AI agents at different pr
 
 ## 🏗️ Architecture & Tech Stack
 
-```mermaid
-flowchart LR
-  A[docs site] -->|crawl, robots.txt respected| B[(Netlify Database<br/>pages · edges · FTS)]
-  B -->|search / open / follow| C[3 ants]
-  C -->|tool calls| D{{Netlify AI Gateway}}
-  D --> E[OpenAI] & F[Google] & G[Anthropic]
-  C -->|every step + tokens| B
-  B -->|replay · report| H[canvas force graph]
-  I[Netlify Server WebSocket] -.live steps, DB polling fallback.-> H
-```
+<p align="center"><a href="docs/architecture.html"><img src="docs/architecture.png" alt="Ant Farm architecture: the browser replays a recorded race from Netlify Server, which reads it from Netlify Database; three AI agents' tool calls go through Netlify AI Gateway to OpenAI, Google and Anthropic with no keys in the code; live racing is closed; on the recorded pair, adding llms.txt and Markdown twins took the agents from 0 of 3 to 3 of 3 solved." width="100%"></a></p>
+
+Every label in the diagram points at a file in this repo ([HTML version](docs/architecture.html)).
 
 | Layer | What |
 |---|---|
@@ -118,8 +117,34 @@ Netlify applies `netlify/database/migrations` on production deploys and deploy p
 ```bash
 npm test                                   # 40 tests, no external network, no keys (13 DB tests need initdb/pg_ctl on PATH, else they skip)
 gitleaks detect --source . --log-opts="--all"
+node scripts/e2e.mjs                       # built site in Chrome with no Server: the stored snapshot replays
 ```
-CI (`.github/workflows/ci.yml`) runs the tests on Node 24; gitleaks runs in `.github/workflows/gitleaks.yml` with `.gitleaks.toml`. Both skip on private repositories unless the repository variable `CI_ENABLED` is `true`.
+
+### CI/CD pipeline — 6 stages (`.github/workflows/ci.yml`)
+
+```mermaid
+flowchart LR
+  Q["1 · Quality<br/>syntax + 40 tests on Postgres"] --> B["3 · Build<br/>Netlify build command"]
+  S["2 · Security<br/>gitleaks + npm audit"] --> B
+  B --> E["4 · E2E<br/>Chrome, snapshot replay"]
+  B --> P["5 · Performance<br/>Lighthouse CI"]
+  E --> G["6 · Release Gate<br/>main only"]
+  P --> G
+  G --> R["release.yml<br/>tag vX.Y.Z + GitHub Release"]
+```
+
+| Stage | What runs | Fails when |
+|---|---|---|
+| 1 · Quality | `node --check` on every module, `npm test` with Postgres installed | a module does not parse, or any of the 40 tests fails |
+| 2 · Security | gitleaks over full history (`.gitleaks.toml`), `npm audit --omit=dev` | a secret is found, or a high/critical advisory exists |
+| 3 · Build | the `netlify.toml` build command (`make-fixture` + `stamp`) | the Acme fixture is not exactly 25 pages, or `public/` exceeds 2 MB |
+| 4 · E2E | `scripts/e2e.mjs`: the built site in headless Chrome, no Server behind it | the recorded race does not render from the stored snapshot, or the page throws |
+| 5 · Performance | Lighthouse CI, desktop, 3 runs (`.lighthouserc.json`) | performance < 90, accessibility < 95, best practices < 90 |
+| 6 · Release Gate | runs on `main` only after stages 1–5 pass | any stage failed |
+
+**Releases are automatic.** After a green run on `main`, `.github/workflows/release.yml` tags the next semantic version and publishes a GitHub Release with generated notes: `BREAKING` or a `type!:` subject bumps major, a subject starting `feat`/`Add` bumps minor, anything else bumps patch, and `[skip release]` skips it.
+
+**Deployments.** `.github/workflows/pages.yml` publishes the judge page, pitch deck and diagrams to GitHub Pages (the `github-pages` environment). The app itself is deployed to Netlify by hand, never from CI: the judged artifact is the last production deploy before the deadline. Every workflow skips on a private repository unless the variable `CI_ENABLED` is `true`.
 
 ## 📁 Project Structure
 
@@ -127,11 +152,20 @@ CI (`.github/workflows/ci.yml`) runs the tests on Node 24; gitleaks runs in `.gi
 src/        ant loop, providers (Gateway), crawl, grading, report, live caps, Postgres store
 netlify/    functions, server (WebSocket), database migrations
 public/     static shell, canvas graph, Acme Cloud fixture docs
-scripts/    crawl, ingest, race, snapshot, seed
+scripts/    crawl, ingest, race, snapshot, seed, e2e smoke
+site/       judge page + pitch deck (GitHub Pages)
+docs/       architecture diagram, b-roll, screenshots
+.github/    6-stage CI/CD, automatic releases, Pages deployment
 data/       tiers, prices, tasks
 evidence/   the two recorded races (JSON export)
 test/       node:test suites
 ```
+
+## 📽️ Demo Materials
+
+- Live app: https://antfarm-ax.netlify.app (opens on a recorded race; live racing is closed)
+- Judge page: https://edycutjong.github.io/antfarm/ · Pitch deck: https://edycutjong.github.io/antfarm/deck.html
+- Architecture: [docs/architecture.png](docs/architecture.png) · B-roll: [docs/broll.gif](docs/broll.gif)
 
 ## 📄 License
 

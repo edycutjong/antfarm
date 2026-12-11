@@ -1,0 +1,41 @@
+name: Pages
+# Publishes the judge page + pitch deck (site/) and the architecture diagram (docs/) to GitHub Pages,
+# as a tracked GitHub deployment in the `github-pages` environment.
+# The app itself (https://antfarm-ax.netlify.app) is deployed to Netlify by hand, never from here.
+on:
+  push:
+    branches: [main]
+    paths: ['site/**', 'docs/**', '.github/workflows/pages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble the site
+        run: |
+          mkdir -p _site/docs
+          cp -R site/. _site/
+          cp docs/*.png docs/*.gif docs/*.html _site/docs/ 2>/dev/null || true
+          touch _site/.nojekyll
+          test -s _site/index.html
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
